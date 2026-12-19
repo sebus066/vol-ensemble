@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vol ensemble : carte en direct</title>
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="carte.css">
+</head>
+<body>
+<div id="carte" role="application" aria-label="Carte des avions en direct"></div>
+<aside id="panneau">
+  <header>
+    <h1>Vol ensemble</h1>
+    <p id="etat" role="status">Connexion au serveur…</p>
+  </header>
+  <ul id="pilotes"></ul>
+  <p id="distance" hidden></p>
+  <footer>
+    <div id="fonds" role="group" aria-label="Fond de carte"></div>
+    <button id="tous" type="button">Voir tout le monde</button>
+  </footer>
+</aside>
+<script src="leaflet.js"></script>
+<script src="carte.js"></script>
+</body>
+</html>

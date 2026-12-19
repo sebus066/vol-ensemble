@@ -1,0 +1,49 @@
+:root { --encre: #1f2138; --doux: #5d6178; --trait: #dfe1ec; --accent: #2b2a66; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 15px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--encre); }
+#carte { position: fixed; inset: 0; background: #e8ebf0; }
+#panneau {
+  position: fixed; z-index: 1000; top: 14px; left: 14px; width: 292px; max-height: calc(100% - 28px);
+  overflow: auto; background: #fff; border-radius: 12px; box-shadow: 0 6px 24px rgb(20 22 50 / .22);
+}
+header { padding: 14px 16px 10px; }
+h1 { margin: 0; font-size: 20px; line-height: 1.2; color: var(--accent); }
+#etat { margin: 2px 0 0; font-size: 13px; color: var(--doux); }
+#etat.panne { color: #b3261e; font-weight: 600; }
+ul { list-style: none; margin: 0; padding: 0; }
+.pilote {
+  display: block; width: 100%; padding: 10px 16px; border: 0; border-top: 1px solid var(--trait);
+  background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.pilote:hover { background: #f5f6fb; }
+.pilote[aria-pressed="true"] { background: #ecedf8; }
+.nom { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.nom b { font-weight: inherit; }
+.nom i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.nom span { font-weight: 400; color: var(--doux); }
+.nom em { margin-left: auto; font-style: normal; font-weight: 500; font-size: 12.5px; color: var(--accent); }
+.mesures { display: grid; grid-template-columns: 1.25fr 1fr .8fr; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.mesures small { display: block; font-size: 12px; color: var(--doux); }
+#distance { margin: 0; padding: 10px 16px; border-top: 1px solid var(--trait); font-variant-numeric: tabular-nums; }
+footer { padding: 12px 16px 14px; border-top: 1px solid var(--trait); }
+#fonds { display: flex; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; }
+#fonds button { flex: 1; padding: 8px 4px; border: 0; background: #fff; font: inherit; font-size: 13.5px; color: inherit; cursor: pointer; }
+#fonds button + button { border-left: 1px solid var(--trait); }
+#fonds button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+#tous { width: 100%; margin-top: 8px; padding: 9px; border: 1px solid var(--trait); border-radius: 8px; background: #fff; font: inherit; cursor: pointer; }
+#tous:hover { background: #f5f6fb; }
+button:focus-visible { outline: 3px solid #7c83e0; outline-offset: -3px; }
+.avion svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .35)); }
+.avion path { stroke: #fff; stroke-width: 1.3; paint-order: stroke; stroke-linejoin: round; }
+.leaflet-tooltip.etiquette { padding: 2px 7px; border: 0; border-radius: 6px; font: 600 12.5px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--encre); }
+.leaflet-tooltip.etiquette::before { display: none; }
+@media (max-width: 640px) {
+  #panneau { top: auto; bottom: 0; left: 0; width: 100%; max-height: 46%; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 16px 8px; }
+  h1 { font-size: 17px; }
+  footer { display: flex; gap: 8px; padding: 10px 16px; }
+  #fonds { flex: 1; }
+  #tous { width: auto; margin: 0; white-space: nowrap; font-size: 13.5px; }
+  .leaflet-bottom { bottom: var(--panneau, 40%); }
+}

@@ -8,6 +8,7 @@ Tous les fichiers sont sur la [page de téléchargement](https://github.com/sebu
 - [Pilote sur X-Plane 12 (Mac)](#pilote-sur-x-plane-12-mac)
 - [Pilote sur Flight Simulator (Windows)](#pilote-sur-flight-simulator-windows)
 - [Premier vol ensemble](#premier-vol-ensemble)
+- [Carte en direct](#carte-en-direct)
 - [En cas de problème](#en-cas-de-problème)
 
 ## Héberger le serveur
@@ -57,7 +58,7 @@ Un nom comme `vol.exemple.fr` est plus simple à donner qu'une adresse IP. Chez 
 - N'ajoutez pas d'enregistrement AAAA (IPv6) pour ce nom : le serveur ne répond qu'en IPv4.
 - Chez Cloudflare, mettez le nuage en gris (« DNS uniquement »). Le nuage orange bloque la connexion.
 - La redirection du port dans la box reste nécessaire.
-- Il n'y a rien à régler dans Nginx Proxy Manager, et aucun certificat SSL à créer : le serveur utilise l'UDP et chiffre déjà les échanges avec la clé du groupe.
+- Pour voler, il n'y a rien à régler dans Nginx Proxy Manager, et aucun certificat SSL à créer : le serveur utilise l'UDP et chiffre déjà les échanges avec la clé du groupe.
 - Si l'adresse IP publique change, mettez l'enregistrement à jour.
 
 Pour vérifier, cette commande doit afficher l'adresse IP publique de la box :
@@ -143,12 +144,29 @@ L'indicatif compte 8 caractères au maximum. Avec un code de compagnie suivi d'u
 
 Chacun voit l'autre avec un avion installé chez lui : le modèle peut donc être différent du vrai. Pour parler, utilisez une application vocale comme Discord.
 
+## Carte en direct
+
+Le serveur affiche une carte avec la position, l'altitude, la vitesse et le chemin de chaque avion. Elle marche sur ordinateur, tablette et téléphone.
+
+Sur le même réseau que le serveur, ouvrez `http://adresse-du-serveur:24512`, par exemple `http://192.168.1.50:24512`.
+
+- Touchez un avion ou son nom pour le suivre. « Voir tout le monde » recadre la carte.
+- Trois fonds sont disponibles : plan, relief et photo aérienne (détaillée en France).
+
+Pour l'ouvrir depuis l'extérieur, passez par un proxy web comme Nginx Proxy Manager :
+
+1. Créez un Proxy Host pour un nom comme `carte.exemple.fr`, vers l'adresse locale du serveur, en `http`, port `24512`.
+2. Activez un certificat SSL et une Access List avec mot de passe : sans elle, toute personne qui a l'adresse voit vos positions.
+
+Ne redirigez pas le port 24512 en TCP dans la box : seul l'UDP est nécessaire pour voler.
+
 ## En cas de problème
 
 | Ce que vous voyez | À vérifier |
 |---|---|
 | « Serveur injoignable » ou « Problème : ... le serveur ne répond pas » | L'adresse, la clé (une mauvaise clé donne le même message), la redirection du port en **UDP**, et que le serveur tourne |
 | Le plugin n'apparaît pas dans X-Plane sur Mac | La commande à la fin de la partie X-Plane |
+| La carte en direct ne s'ouvre pas | L'adresse commence par `http://`, et `docker logs vol-ensemble` affiche « Carte en direct » |
 | « SimConnect.dll est introuvable » | L'étape 2 de la partie Flight Simulator |
 | « En attente d'un vol... » | Commencez un vol, le programme n'envoie rien depuis les menus |
 | Windows affiche un avertissement au lancement | Le programme n'est pas signé. Ne l'utilisez que s'il vient de la page de téléchargement ci-dessus |

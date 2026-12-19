@@ -1,32 +1,69 @@
 //! Relais : reçoit la position de chaque pilote et la transmet aux autres.
+mod carte;
+
 use commun::{
     crypto::{nouvelle_cle_hex, Coffre},
-    protocole::Message,
+    protocole::{Etat, Message},
+    suivi::decalage_m,
     PORT_DEFAUT,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io::Write,
     net::{SocketAddr, UdpSocket},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 const PILOTES_MAX: usize = 16;
 const ABSENCE: Duration = Duration::from_secs(10);
+const PAS_TRACE_M: f64 = 150.0;
+const SAUT_M: f64 = 10_000.0;
+const TRACE_MAX: usize = 3000;
 
 struct Pilote {
     adresse: SocketAddr,
     seq: u32,
     vu: Instant,
-    indicatif: String,
+    /// Identifiant affiché sur la carte, sans lien avec la session.
+    numero: u32,
+    etat: Etat,
+    /// Chemin parcouru, pour la carte.
+    trace: VecDeque<(f64, f64)>,
+}
+
+impl Pilote {
+    fn suivre(&mut self, etat: &Etat) {
+        let ici = (etat.lat, etat.lon);
+        let parcouru = self.trace.back().map_or(f64::INFINITY, |d| {
+            let (n, e) = decalage_m(*d, ici);
+            n.hypot(e)
+        });
+        // Un nouveau vol commence ailleurs : on efface l'ancien chemin.
+        if parcouru > SAUT_M {
+            self.trace.clear();
+        }
+        if parcouru > PAS_TRACE_M {
+            if self.trace.len() >= TRACE_MAX {
+                self.trace.pop_front();
+            }
+            self.trace.push_back(ici);
+        }
+        self.etat = etat.clone();
+    }
 }
 
 struct Relais {
     coffre: Coffre,
     pilotes: HashMap<u64, Pilote>,
+    numero: u32,
 }
 
 impl Relais {
+    fn nouveau(coffre: Coffre) -> Relais {
+        Relais { coffre, pilotes: HashMap::new(), numero: 0 }
+    }
+
     /// Traite un datagramme et renvoie ceux à émettre.
     fn traiter(&mut self, paquet: &[u8], de: SocketAddr, t: Instant) -> Vec<(SocketAddr, Vec<u8>)> {
         let Some(message) = self.coffre.ouvrir(paquet).and_then(|c| Message::decoder(&c)) else {
@@ -43,14 +80,22 @@ impl Relais {
                         p.adresse = de;
                         p.seq = *seq;
                         p.vu = t;
+                        p.suivre(etat);
                     }
                     None if complet => return vec![],
                     None => {
                         println!("+ {} ({}) depuis {de}", etat.indicatif, etat.type_avion);
-                        self.pilotes.insert(
-                            *session,
-                            Pilote { adresse: de, seq: *seq, vu: t, indicatif: etat.indicatif.clone() },
-                        );
+                        self.numero += 1;
+                        let mut p = Pilote {
+                            adresse: de,
+                            seq: *seq,
+                            vu: t,
+                            numero: self.numero,
+                            etat: Etat::default(),
+                            trace: VecDeque::new(),
+                        };
+                        p.suivre(etat);
+                        self.pilotes.insert(*session, p);
                     }
                 }
                 let accuse = Message::Accuse {
@@ -63,7 +108,7 @@ impl Relais {
             }
             Message::Depart { session, seq } => {
                 match self.pilotes.get(session) {
-                    Some(p) if *seq > p.seq => println!("- {} est parti", p.indicatif),
+                    Some(p) if *seq > p.seq => println!("- {} est parti", p.etat.indicatif),
                     _ => return vec![],
                 }
                 self.pilotes.remove(session);
@@ -83,7 +128,7 @@ impl Relais {
         self.pilotes.retain(|_, p| {
             let present = t.duration_since(p.vu) < ABSENCE;
             if !present {
-                println!("- {} ne répond plus", p.indicatif);
+                println!("- {} ne répond plus", p.etat.indicatif);
             }
             present
         });
@@ -122,18 +167,20 @@ fn lancer() -> Result<(), String> {
     prise.set_read_timeout(Some(Duration::from_secs(1))).map_err(|e| e.to_string())?;
     println!("Serveur prêt sur le port UDP {port}");
 
-    let mut relais = Relais { coffre, pilotes: HashMap::new() };
+    let relais = Arc::new(Mutex::new(Relais::nouveau(coffre)));
+    carte::servir(port, relais.clone());
     let mut tampon = [0u8; 1500];
     let mut purge = Instant::now();
     loop {
         if let Ok((n, de)) = prise.recv_from(&mut tampon) {
-            for (vers, paquet) in relais.traiter(&tampon[..n], de, Instant::now()) {
+            let sorties = relais.lock().unwrap().traiter(&tampon[..n], de, Instant::now());
+            for (vers, paquet) in sorties {
                 let _ = prise.send_to(&paquet, vers);
             }
         }
         if purge.elapsed() > Duration::from_secs(1) {
             purge = Instant::now();
-            relais.purger(purge);
+            relais.lock().unwrap().purger(purge);
         }
     }
 }
@@ -148,12 +195,11 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use commun::protocole::Etat;
 
     #[test]
     fn relaie_aux_autres_seulement() {
         let coffre = Coffre::depuis_hex(&nouvelle_cle_hex()).unwrap();
-        let mut r = Relais { coffre: coffre.clone(), pilotes: HashMap::new() };
+        let mut r = Relais::nouveau(coffre.clone());
         let t = Instant::now();
         let (a, b): (SocketAddr, SocketAddr) =
             ("10.0.0.1:1".parse().unwrap(), "10.0.0.2:2".parse().unwrap());

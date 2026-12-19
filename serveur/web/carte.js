@@ -1,0 +1,203 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const COULEURS = ['#d21f6b', '#1d55d6', '#c75a00', '#0b7d6e', '#7a35c9', '#a31515', '#39700f', '#0d6f9e'];
+const PIED = 0.3048, NOEUD = 1.943844, MILLE = 1852;
+// Vus de dessus, nez vers le haut.
+const AVIONS = {
+  leger: 'M0-14c1.500 0 2.200 1.300 2.400 3l.3 4H14.500c.8 0 1.100.6 1 1.300l-.4 2.400c-.1.6-.5.900-1.100.900H2.300L1.500 8H5.200c.6 0 .8.4.8 1v1.600c0 .5-.3.800-.8.800H.8L0 13l-.8-1.600h-4.400c-.5 0-.8-.3-.8-.8V9c0-.6.2-1 .8-1h3.700l-.8-10.400H-14c-.6 0-1-.3-1.100-.9l-.4-2.400c-.1-.7.2-1.300 1-1.300h11.800l.3-4c.2-1.700.9-3 2.400-3z',
+  ligne: 'M0-16c1.600 0 2.200 2.400 2.200 4.600v5.200L15.500 4v3L2.200 3v6.600l4.600 3.500v2.300L0 13.600l-6.800 1.800v-2.300l4.600-3.500V3L-15.500 7V4L-2.200-6.200v-5.200c0-2.200.6-4.600 2.200-4.600z',
+};
+const DE_LIGNE = /^(A[123]\d|B7|B3|MD|DC|E1|E2|E7|CRJ|BCS|F70|F100|C25|C5[56]|C6|C7|GL|CL|FA|LJ)/;
+
+const carte = L.map('carte', { zoomControl: false, zoomSnap: 0.5 }).setView([46.6, 2.5], 6);
+L.control.zoom({ position: 'topright', zoomInTitle: 'Agrandir', zoomOutTitle: 'Réduire' }).addTo(carte);
+L.control.scale({ position: 'bottomright', imperial: false }).addTo(carte);
+carte.attributionControl.setPrefix(false);
+
+const FONDS = {
+  Plan: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }),
+  Relief: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, maxNativeZoom: 17,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM, © <a href="https://opentopomap.org">OpenTopoMap</a>',
+  }),
+  Photo: L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', {
+    maxZoom: 19, attribution: '© <a href="https://geoservices.ign.fr">IGN</a>',
+  }),
+};
+function choisirFond(nom) {
+  for (const [n, fond] of Object.entries(FONDS)) n === nom ? fond.addTo(carte) : fond.remove();
+  for (const b of $('fonds').children) b.setAttribute('aria-pressed', b.textContent === nom);
+  try { localStorage.setItem('fond', nom); } catch {}
+}
+for (const nom of Object.keys(FONDS)) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = nom;
+  if (nom === 'Photo') b.title = 'Photo aérienne, détaillée en France';
+  b.onclick = () => choisirFond(nom);
+  $('fonds').append(b);
+}
+let fond = 'Plan';
+try { fond = localStorage.getItem('fond') || fond; } catch {}
+choisirFond(FONDS[fond] ? fond : 'Plan');
+
+const avions = new Map();
+let suivi = null, cadre = false;
+
+/// Le panneau cache une partie de la carte : on cadre dans ce qui reste.
+function marges() {
+  const p = $('panneau').getBoundingClientRect();
+  return innerWidth <= 640
+    ? { paddingTopLeft: [50, 50], paddingBottomRight: [50, p.height + 40] }
+    : { paddingTopLeft: [p.right + 50, 60], paddingBottomRight: [70, 60] };
+}
+function voirTous() {
+  suivi = null;
+  if (avions.size) carte.fitBounds(L.latLngBounds([...avions.values()].map(a => a.position)), { ...marges(), maxZoom: 14 });
+  afficherChoix();
+}
+function suivre(id) {
+  suivi = suivi === id ? null : id;
+  if (suivi !== null) carte.setZoom(Math.max(carte.getZoom(), 12), { animate: false });
+  afficherChoix();
+}
+function afficherChoix() {
+  for (const [id, a] of avions) {
+    a.ligne.setAttribute('aria-pressed', id === suivi);
+    a.champs.suivi.textContent = id === suivi ? 'Suivi' : '';
+  }
+}
+$('tous').onclick = voirTous;
+carte.on('dragstart', () => { suivi = null; afficherChoix(); });
+
+function creer(d) {
+  const couleur = COULEURS[(d.id - 1) % COULEURS.length];
+  const ligneAir = DE_LIGNE.test(d.type);
+  const taille = ligneAir ? 44 : 36;
+  const marque = L.marker([d.lat, d.lon], {
+    icon: L.divIcon({
+      className: 'avion', iconSize: [taille, taille],
+      html: `<svg viewBox="-18 -18 36 36"><path fill="${couleur}" d="${AVIONS[ligneAir ? 'ligne' : 'leger']}"/></svg>`,
+    }),
+    alt: d.nom, keyboard: false,
+  }).addTo(carte);
+  const etiquette = document.createElement('span');
+  etiquette.textContent = d.nom;
+  marque.bindTooltip(etiquette, { permanent: true, direction: 'right', offset: [taille / 2, 0], className: 'etiquette' });
+  marque.on('click', () => suivre(d.id));
+
+  const li = document.createElement('li'), ligne = document.createElement('button');
+  ligne.type = 'button';
+  ligne.className = 'pilote';
+  ligne.title = 'Suivre cet avion sur la carte';
+  ligne.innerHTML = '<div class="nom"><i></i><b></b><span></span><em></em></div><div class="mesures"><div><small>Altitude</small><span></span></div><div><small>Vitesse</small><span></span></div><div><small>Cap</small><span></span></div></div>';
+  ligne.querySelector('i').style.background = couleur;
+  ligne.onclick = () => suivre(d.id);
+  li.append(ligne);
+  $('pilotes').append(li);
+  const [altitude, vitesse, cap] = ligne.querySelectorAll('.mesures span');
+  return {
+    marque, ligne, li, position: L.latLng(d.lat, d.lon), ecart: [0, 0], recu: performance.now(), d,
+    trace: L.polyline([], { color: couleur, weight: 3, opacity: .75, interactive: false }).addTo(carte),
+    // Relie le dernier point connu à l'avion.
+    fil: L.polyline([], { color: couleur, weight: 3, opacity: .75, interactive: false }).addTo(carte), dernier: null,
+    svg: marque.getElement().querySelector('svg'),
+    champs: { nom: ligne.querySelector('b'), type: ligne.querySelector('.nom span'), suivi: ligne.querySelector('em'), altitude, vitesse, cap },
+  };
+}
+
+function estimer(a, t) {
+  const s = Math.min((t - a.recu) / 1000 + a.d.age, 6);
+  return [a.d.lat + a.d.vn * s / 111320, a.d.lon + a.d.ve * s / (111320 * Math.max(.01, Math.cos(a.d.lat * Math.PI / 180)))];
+}
+
+function actualiser(liste) {
+  const t = performance.now();
+  for (const [id, a] of avions) {
+    if (liste.some(d => d.id === id)) continue;
+    a.marque.remove(); a.trace.remove(); a.fil.remove(); a.li.remove();
+    avions.delete(id);
+    if (suivi === id) suivi = null;
+  }
+  let nouveau = false;
+  for (const d of liste) {
+    let a = avions.get(d.id);
+    if (!a) { a = creer(d); avions.set(d.id, a); nouveau = true; }
+    a.d = d;
+    a.recu = t;
+    // L'écart entre la position affichée et la nouvelle est effacé en douceur.
+    const [lat, lon] = estimer(a, t);
+    const e = [a.position.lat - lat, a.position.lng - lon];
+    a.ecart = Math.hypot(...e) < .02 ? e : [0, 0];
+    const kt = Math.hypot(d.vn, d.ve) * NOEUD, montee = d.vh / PIED * 60;
+    a.champs.nom.textContent = d.nom || 'Sans nom';
+    a.champs.type.textContent = d.type;
+    a.champs.altitude.textContent = Math.round(d.alt / PIED).toLocaleString('fr-FR') + ' ft' + (d.sol || Math.abs(montee) < 200 ? '' : montee > 0 ? ' ↑' : ' ↓');
+    a.champs.vitesse.textContent = d.sol && kt < 2 ? 'Au sol' : Math.round(kt) + ' kt';
+    a.champs.cap.textContent = String(Math.round(d.cap) % 360).padStart(3, '0') + '°';
+  }
+  if (nouveau) { chargerTraces(); afficherChoix(); }
+  if (liste.length && !cadre) { cadre = true; voirTous(); }
+  $('etat').classList.remove('panne');
+  $('etat').textContent = liste.length === 0 ? 'Personne en vol pour le moment' : liste.length === 1 ? '1 pilote connecté' : liste.length + ' pilotes connectés';
+  const deux = [...avions.values()];
+  $('distance').hidden = deux.length !== 2;
+  if (deux.length === 2) {
+    const m = deux[0].position.distanceTo(deux[1].position), ft = Math.round(Math.abs(deux[0].d.alt - deux[1].d.alt) / PIED);
+    const loin = m < 1000 ? Math.round(m) + ' m' : (m / MILLE).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' NM';
+    $('distance').textContent = `Entre vous : ${loin}, ${ft.toLocaleString('fr-FR')} ft d'écart`;
+  }
+}
+
+async function lire(nom) {
+  const r = await fetch(nom, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+async function chargerTraces() {
+  try {
+    for (const { id, points } of await lire('traces.json')) {
+      const a = avions.get(id);
+      if (!a) continue;
+      a.trace.setLatLngs(points);
+      a.dernier = points.at(-1);
+    }
+  } catch {}
+}
+async function boucle() {
+  if (!document.hidden) {
+    try {
+      actualiser(await lire('avions.json'));
+    } catch {
+      $('etat').classList.add('panne');
+      $('etat').textContent = 'Serveur injoignable, nouvel essai…';
+    }
+  }
+  setTimeout(boucle, 1000);
+}
+new ResizeObserver(() => document.body.style.setProperty('--panneau', $('panneau').offsetHeight + 'px')).observe($('panneau'));
+boucle();
+setInterval(() => { if (!document.hidden && avions.size) chargerTraces(); }, 5000);
+
+let avant = performance.now();
+function image(t) {
+  const reste = Math.exp(-(t - avant) / 400);
+  avant = t;
+  for (const [id, a] of avions) {
+    a.ecart = a.ecart.map(e => e * reste);
+    const [lat, lon] = estimer(a, t);
+    a.position = L.latLng(lat + a.ecart[0], lon + a.ecart[1]);
+    a.marque.setLatLng(a.position);
+    if (a.dernier) a.fil.setLatLngs([a.dernier, a.position]);
+    a.svg.style.transform = `rotate(${a.d.cap}deg)`;
+    if (id === suivi) {
+      const { paddingTopLeft: p, paddingBottomRight: q } = marges();
+      const centre = carte.project(a.position).subtract([(p[0] - q[0]) / 2, (p[1] - q[1]) / 2]);
+      carte.setView(carte.unproject(centre), carte.getZoom(), { animate: false });
+    }
+  }
+  requestAnimationFrame(image);
+}
+requestAnimationFrame(image);

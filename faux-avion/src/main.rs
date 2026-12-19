@@ -1,5 +1,6 @@
 //! Avion de test : se place en patrouille près du premier pilote connecté.
-//! Usage : faux-avion <serveur> <fichier de clé> [type] [mètres à droite] [mètres devant] [indicatif]
+//! Usage : faux-avion <serveur> <fichier de clé> [type] [mètres à droite] [mètres devant] [indicatif] [lat,lon]
+//! Avec une position, il tourne en rond autour d'elle au lieu de suivre quelqu'un.
 use commun::{
     client::Client,
     protocole::{feux, Etat},
@@ -25,9 +26,20 @@ fn main() {
         feux: feux::BEACON | feux::NAV | feux::STROBE,
         ..Default::default()
     };
+    let centre = args.get(6).and_then(|a| {
+        let (lat, lon) = a.split_once(',')?;
+        Some((lat.parse::<f64>().ok()?, lon.parse::<f64>().ok()?))
+    });
+    let debut = Instant::now();
     let mut affichage = Instant::now();
     loop {
-        if let Some((_, chef)) = client.distants().first() {
+        if let Some(centre) = centre {
+            let (rayon, vitesse) = (4000.0, 62.0);
+            let a = debut.elapsed().as_secs_f64() * vitesse / rayon;
+            (etat.lat, etat.lon) = deplacer(centre, rayon * a.cos(), rayon * a.sin());
+            (etat.v_nord, etat.v_est) = ((-vitesse * a.sin()) as f32, (vitesse * a.cos()) as f32);
+            (etat.cap, etat.roulis, etat.alt) = ((a.to_degrees() + 90.0).rem_euclid(360.0) as f32, 6.0, 2300.0);
+        } else if let Some((_, chef)) = client.distants().first() {
             let (sin, cos) = (chef.cap as f64).to_radians().sin_cos();
             let (lat, lon) = deplacer(
                 (chef.lat, chef.lon),
