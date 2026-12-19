@@ -1,0 +1,16 @@
+[Unit]
+Description=Serveur Vol ensemble (X-Plane et Flight Simulator)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/vol-ensemble-serveur /var/lib/vol-ensemble/cle.txt 24512
+DynamicUser=yes
+StateDirectory=vol-ensemble
+Restart=always
+RestartSec=3
+ProtectHome=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

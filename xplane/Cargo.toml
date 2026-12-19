@@ -1,0 +1,12 @@
+[package]
+name = "vol_ensemble_xplane"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+commun = { path = "../commun" }

@@ -1,0 +1,25 @@
+﻿VOL ENSEMBLE - Flight Simulator 2020 et 2024
+
+1. Mettez ce dossier où vous voulez, par exemple sur le Bureau.
+
+2. Il faut le fichier SimConnect.dll (64 bits), fourni par Microsoft avec le
+   SDK gratuit de Flight Simulator. Dans le simulateur, activez le mode
+   développeur dans les options, puis ouvrez le menu Help > SDK Installer.
+   Si le SDK est installé à l'emplacement proposé, il n'y a rien d'autre à
+   faire. Sinon, copiez ici le fichier
+   SimConnect SDK\lib\SimConnect.dll
+
+3. Lancez vol-ensemble.exe. La première fois, il demande l'adresse du serveur,
+   la clé et votre indicatif. Windows peut afficher un avertissement, car le
+   programme n'est pas signé.
+
+4. Lancez Flight Simulator et commencez un vol. Laissez la fenêtre ouverte.
+
+Conseil : dans les options du simulateur, désactivez le trafic IA et le
+multijoueur pour ne voir que vos amis.
+
+Pour imposer un avion, créez un fichier modeles.txt avec une ligne par type,
+en utilisant le titre exact de l'avion dans le simulateur :
+   C172 = Cessna Skyhawk G1000 Asobo
+
+Les réglages sont dans config.txt. Ne partagez pas la clé publiquement.

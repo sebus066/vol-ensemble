@@ -1,0 +1,7 @@
+[package]
+name = "vol-ensemble-msfs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+commun = { path = "../commun" }

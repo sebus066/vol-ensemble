@@ -1,0 +1,19 @@
+services:
+  vol-ensemble:
+    build: .
+    image: vol-ensemble-serveur
+    container_name: vol-ensemble
+    platform: linux/amd64
+    restart: unless-stopped
+    init: true
+    ports:
+      - "24512:24512/udp"
+    volumes:
+      # Contient la clé du groupe, conservée lors des mises à jour.
+      - donnees:/donnees
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  donnees:

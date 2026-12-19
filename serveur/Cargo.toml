@@ -1,0 +1,11 @@
+[package]
+name = "serveur"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "vol-ensemble-serveur"
+path = "src/main.rs"
+
+[dependencies]
+commun = { path = "../commun" }
