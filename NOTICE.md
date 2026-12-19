@@ -153,6 +153,33 @@ Sur le même réseau que le serveur, ouvrez `http://adresse-du-serveur:24512`, p
 - Touchez un avion ou son nom pour le suivre. « Voir tout le monde » recadre la carte.
 - Trois fonds sont disponibles : plan, relief et photo aérienne (détaillée en France).
 
+### Cartes VFR et IFR
+
+Elles couvrent la France et s'ajoutent au fond choisi. Touchez la carte pour lire les altitudes, fréquences et pistes.
+
+| Bouton | Ce qu'il montre |
+|---|---|
+| **VFR** | Zones de contrôle et TMA (bleu ou violet), zones P, R et D (rouge), SIV (vert), aérodromes, points VFR et balises |
+| **IFR** | Routes basses (bleu foncé) et hautes (violet), points, balises, terrains IFR et leurs ILS |
+
+Les données viennent du SIA et leur date est affichée en bas de la carte. **Elles servent à la simulation uniquement, jamais à un vrai vol.**
+
+### Poser une carte d'aéroport
+
+Une carte d'atterrissage à vue (VAC), ou toute autre carte en PDF ou en image, peut être posée sur la carte en direct.
+
+1. Cliquez sur **Ajouter une carte d'aéroport** et vérifiez le code de l'aérodrome.
+2. Suivez le lien vers la carte VAC officielle, enregistrez le PDF, puis choisissez-le.
+3. Choisissez la page. L'atterrissage à vue est proposé en premier.
+4. Touchez les deux bouts de piste demandés : la carte se place, se tourne et se met à l'échelle.
+5. Cliquez sur **Poser sur la carte**, puis réglez l'**opacité** dans le panneau.
+
+« Garder une partie » retire les tableaux et les marges. S'il n'y a pas de piste connue, choisissez « Autre endroit » comme repère et touchez le même endroit sur la grande carte.
+
+Les cartes posées restent dans votre navigateur : chacun ajoute les siennes, et rien n'est envoyé au serveur.
+
+### Ouvrir la carte depuis l'extérieur
+
 Pour l'ouvrir depuis l'extérieur, passez par un proxy web comme Nginx Proxy Manager :
 
 1. Créez un Proxy Host pour un nom comme `carte.exemple.fr`, vers l'adresse locale du serveur, en `http`, port `24512`.

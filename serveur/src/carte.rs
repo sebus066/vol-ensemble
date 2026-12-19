@@ -56,10 +56,11 @@ fn repondre(mut prise: TcpStream, relais: &Mutex<Relais>) -> std::io::Result<()>
     }
     let premiere = demande.split(|&o| o == b'\r').next().unwrap_or(&[]);
     let (statut, genre, corps) = page(&String::from_utf8_lossy(premiere), relais);
+    let codage = if corps.starts_with(&[0x1f, 0x8b]) { "Content-Encoding: gzip\r\n" } else { "" };
     let entete = format!(
-        "HTTP/1.1 {statut}\r\nContent-Type: {genre}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\
+        "HTTP/1.1 {statut}\r\nContent-Type: {genre}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n{codage}\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: strict-origin-when-cross-origin\r\n\
-         Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: {FONDS}\r\n\r\n",
+         Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {FONDS}\r\n\r\n",
         corps.len()
     );
     prise.write_all(entete.as_bytes())?;
@@ -82,6 +83,11 @@ fn page(demande: &str, relais: &Mutex<Relais>) -> (&'static str, &'static str, V
         "/" => ("text/html; charset=utf-8", include_bytes!("../web/index.html").to_vec()),
         "/carte.css" => (CSS, include_bytes!("../web/carte.css").to_vec()),
         "/carte.js" => (JS, include_bytes!("../web/carte.js").to_vec()),
+        "/superposition.js" => (JS, include_bytes!("../web/superposition.js").to_vec()),
+        "/pdf.mjs" => (JS, include_bytes!("../web/pdfjs/pdf.min.mjs.gz").to_vec()),
+        "/pdf.worker.mjs" => (JS, include_bytes!("../web/pdfjs/pdf.worker.min.mjs.gz").to_vec()),
+        "/aero.js" => (JS, include_bytes!("../web/aero.js").to_vec()),
+        "/aero.json" => (JSON, include_bytes!("../web/aero.json.gz").to_vec()),
         "/icone.svg" => ("image/svg+xml", include_bytes!("../web/icone.svg").to_vec()),
         "/leaflet.css" => (CSS, include_bytes!("../web/leaflet/leaflet.css").to_vec()),
         "/leaflet.js" => (JS, include_bytes!("../web/leaflet/leaflet.js").to_vec()),
@@ -160,6 +166,9 @@ mod tests {
         let relais = Mutex::new(Relais::nouveau(coffre));
         assert_eq!(page("GET /avions.json?x=1 HTTP/1.1", &relais).2, b"[]");
         assert!(page("GET / HTTP/1.1", &relais).2.starts_with(b"<!doctype html>"));
+        for fichier in ["aero.json", "pdf.mjs", "pdf.worker.mjs"] {
+            assert!(page(&format!("GET /{fichier} HTTP/1.1"), &relais).2.starts_with(&[0x1f, 0x8b]));
+        }
         assert_eq!(page("GET /cle.txt HTTP/1.1", &relais).0, "404 Not Found");
         assert_eq!(page("POST / HTTP/1.1", &relais).0, "405 Method Not Allowed");
     }

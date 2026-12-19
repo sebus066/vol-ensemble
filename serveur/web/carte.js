@@ -43,6 +43,32 @@ let fond = 'Plan';
 try { fond = localStorage.getItem('fond') || fond; } catch {}
 choisirFond(FONDS[fond] ? fond : 'Plan');
 
+const AERO = { 'Sans aéro': null, VFR: 'VFR', IFR: 'IFR' };
+async function choisirAero(nom) {
+  for (const b of $('aero').children) b.setAttribute('aria-pressed', b.textContent === nom);
+  document.body.dataset.aero = AERO[nom] ?? '';
+  try { localStorage.setItem('aero', nom); } catch {}
+  try {
+    await Aero.choisir(carte, AERO[nom]);
+  } catch {
+    choisirAero('Sans aéro');
+  }
+}
+for (const nom of Object.keys(AERO)) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = nom;
+  if (AERO[nom]) b.title = `Carte ${nom} de la France. Touchez la carte pour lire les détails.`;
+  b.onclick = () => choisirAero(nom);
+  $('aero').append(b);
+}
+let aero = 'Sans aéro';
+try { aero = localStorage.getItem('aero') || aero; } catch {}
+choisirAero(nomConnu(aero));
+function nomConnu(nom) { return nom in AERO ? nom : 'Sans aéro'; }
+
+Superposition.demarrer(carte);
+
 const avions = new Map();
 let suivi = null, cadre = false;
 

@@ -17,12 +17,42 @@
   </header>
   <ul id="pilotes"></ul>
   <p id="distance" hidden></p>
+  <section id="superpositions">
+    <ul id="plaques"></ul>
+    <button id="ajouter" class="bouton" type="button">Ajouter une carte d'aéroport</button>
+  </section>
   <footer>
-    <div id="fonds" role="group" aria-label="Fond de carte"></div>
+    <div id="aero" class="choix" role="group" aria-label="Carte aéronautique"></div>
+    <div id="fonds" class="choix" role="group" aria-label="Fond de carte"></div>
     <button id="tous" type="button">Voir tout le monde</button>
   </footer>
 </aside>
+<p id="consigne" role="status" hidden><span></span> <button type="button">Annuler</button></p>
+<dialog id="atelier" aria-labelledby="titre-atelier">
+  <header><h2 id="titre-atelier">Ajouter une carte d'aéroport</h2><button id="fermer" type="button" aria-label="Fermer">✕</button></header>
+  <div id="etape-fichier">
+    <label>Aérodrome <input id="code" list="codes" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="LFMP"></label>
+    <datalist id="codes"></datalist>
+    <p><a id="sia" target="_blank" rel="noopener">Télécharger la carte VAC officielle</a> <span id="nom-terrain"></span></p>
+    <label class="depot">Choisir le PDF ou l'image<input id="fichier" type="file" accept="application/pdf,image/*"></label>
+    <p id="message" role="status"></p>
+  </div>
+  <div id="etape-page" hidden><p>Choisissez la page à poser.</p><div id="pages"></div></div>
+  <div id="etape-calage" hidden>
+    <div id="reperes"></div>
+    <p id="aide" role="status"></p>
+    <div id="vue"><div id="feuille"></div></div>
+    <div id="outils">
+      <button id="moins" class="bouton" type="button" aria-label="Réduire">−</button>
+      <button id="plus" class="bouton" type="button" aria-label="Agrandir">+</button>
+      <button id="rogner" class="bouton" type="button" aria-pressed="false">Garder une partie</button>
+      <button id="poser" class="bouton plein" type="button" disabled>Poser sur la carte</button>
+    </div>
+  </div>
+</dialog>
 <script src="leaflet.js"></script>
+<script src="superposition.js"></script>
+<script src="aero.js"></script>
 <script src="carte.js"></script>
 </body>
 </html>

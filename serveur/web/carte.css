@@ -27,10 +27,11 @@ ul { list-style: none; margin: 0; padding: 0; }
 .mesures small { display: block; font-size: 12px; color: var(--doux); }
 #distance { margin: 0; padding: 10px 16px; border-top: 1px solid var(--trait); font-variant-numeric: tabular-nums; }
 footer { padding: 12px 16px 14px; border-top: 1px solid var(--trait); }
-#fonds { display: flex; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; }
-#fonds button { flex: 1; padding: 8px 4px; border: 0; background: #fff; font: inherit; font-size: 13.5px; color: inherit; cursor: pointer; }
-#fonds button + button { border-left: 1px solid var(--trait); }
-#fonds button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.choix { display: flex; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; }
+.choix button { flex: 1; padding: 8px 4px; border: 0; background: #fff; font: inherit; font-size: 13.5px; color: inherit; cursor: pointer; }
+.choix button + button { border-left: 1px solid var(--trait); }
+.choix button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+#aero { margin-bottom: 8px; }
 #tous { width: 100%; margin-top: 8px; padding: 9px; border: 1px solid var(--trait); border-radius: 8px; background: #fff; font: inherit; cursor: pointer; }
 #tous:hover { background: #f5f6fb; }
 button:focus-visible { outline: 3px solid #7c83e0; outline-offset: -3px; }
@@ -38,12 +39,77 @@ button:focus-visible { outline: 3px solid #7c83e0; outline-offset: -3px; }
 .avion path { stroke: #fff; stroke-width: 1.3; paint-order: stroke; stroke-linejoin: round; }
 .leaflet-tooltip.etiquette { padding: 2px 7px; border: 0; border-radius: 6px; font: 600 12.5px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--encre); }
 .leaflet-tooltip.etiquette::before { display: none; }
+/* Le fond s'efface pour laisser lire la carte aéronautique. */
+[data-aero="VFR"] .leaflet-tile-pane { filter: saturate(.5) opacity(.6); }
+[data-aero="IFR"] .leaflet-tile-pane { filter: grayscale(.85) opacity(.4); }
+[data-aero="VFR"] #carte, [data-aero="IFR"] #carte { background: #fff; }
+.fiche .leaflet-popup-content { margin: 12px 14px; font: 13px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--encre); }
+.fiche b { display: block; font-weight: 600; }
+.fiche p { margin: 0; color: var(--doux); font-variant-numeric: tabular-nums; }
+.fiche p + b { margin-top: 8px; }
+.bouton { padding: 8px 12px; border: 1px solid var(--trait); border-radius: 8px; background: #fff; font: inherit; font-size: 13.5px; color: var(--encre); cursor: pointer; }
+.bouton:hover { background: #f5f6fb; }
+.bouton[aria-pressed="true"], .bouton.plein { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bouton:disabled { opacity: .45; cursor: default; }
+[hidden] { display: none !important; }
+.plaque { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; }
+#superpositions { padding: 10px 16px; border-top: 1px solid var(--trait); }
+#superpositions > .bouton { width: 100%; }
+#plaques li { margin-bottom: 10px; }
+#plaques li > div { display: flex; align-items: center; gap: 8px; }
+#plaques button { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.nom-plaque { flex: 1; padding: 4px 0; text-align: left; font-weight: 600 !important; }
+.retirer { padding: 4px 6px; color: var(--doux) !important; }
+#plaques label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--doux); }
+#plaques input { accent-color: var(--accent); }
+#plaques input[type="range"] { flex: 1; min-width: 0; }
+#plaques output { width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+#consigne { position: fixed; z-index: 1100; top: 14px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--accent); color: #fff; box-shadow: 0 6px 24px rgb(20 22 50 / .3); }
+#consigne button { margin-left: 8px; padding: 4px 10px; border: 1px solid #fff; border-radius: 6px; background: none; font: inherit; color: #fff; cursor: pointer; }
+#atelier { width: min(860px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 12px; color: var(--encre); box-shadow: 0 12px 48px rgb(20 22 50 / .4); }
+#atelier::backdrop { background: rgb(20 22 50 / .45); }
+#atelier header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--trait); }
+#atelier h2 { margin: 0; font-size: 18px; color: var(--accent); }
+#fermer { padding: 6px 8px; border: 0; background: none; font-size: 16px; color: var(--doux); cursor: pointer; }
+#etape-fichier, #etape-page, #etape-calage { padding: 16px 18px; }
+#atelier p { margin: 10px 0; }
+#atelier input:not([type="file"]), #atelier select { padding: 8px; border: 1px solid #b9bccd; border-radius: 8px; background: #fff; font: inherit; color: inherit; }
+#code { width: 90px; text-transform: uppercase; }
+#atelier a { color: #2f3fb0; }
+.depot { display: block; margin-top: 14px; padding: 22px; border: 2px dashed #b9bccd; border-radius: 10px; font-weight: 600; }
+.depot input { display: block; margin-top: 10px; font: inherit; font-weight: 400; max-width: 100%; }
+#pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+#pages button { padding: 8px; border: 1px solid var(--trait); border-radius: 8px; background: #fff; font: inherit; font-size: 13.5px; color: inherit; cursor: pointer; }
+#pages button:hover { border-color: var(--accent); }
+#pages canvas { display: block; width: 100%; margin-bottom: 6px; }
+#reperes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#reperes label { padding: 8px 10px; border: 2px solid var(--trait); border-radius: 10px; font-size: 13px; }
+#reperes label.actif { border-color: var(--accent); }
+#reperes select { display: block; width: 100%; margin-top: 4px; }
+#vue { height: min(56vh, 560px); overflow: auto; border: 1px solid var(--trait); border-radius: 8px; background: #dfe1ec; }
+#feuille { position: relative; cursor: crosshair; }
+#feuille .page { display: block; width: 100%; height: 100%; }
+#vue.rogne #feuille { touch-action: none; }
+.marque { position: absolute; width: 25px; height: 25px; margin: -12.5px; border: 2px solid #d6006c; border-radius: 50%; pointer-events: none; background: linear-gradient(#d6006c, #d6006c) center / 1px 100% no-repeat, linear-gradient(#d6006c, #d6006c) center / 100% 1px no-repeat; }
+.marque::after { content: attr(data-n); position: absolute; left: 24px; top: -10px; padding: 0 6px; border-radius: 8px; background: #d6006c; color: #fff; font: 600 13px/18px system-ui, sans-serif; }
+.cadre { position: absolute; border: 2px solid #d6006c; background: rgb(214 0 108 / .08); pointer-events: none; }
+#outils { display: flex; gap: 8px; margin-top: 10px; }
+#poser { margin-left: auto; }
+.fiche .bouton { display: block; width: 100%; margin-bottom: 10px; }
 @media (max-width: 640px) {
   #panneau { top: auto; bottom: 0; left: 0; width: 100%; max-height: 46%; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 16px 8px; }
   h1 { font-size: 17px; }
   footer { display: flex; gap: 8px; padding: 10px 16px; }
+  footer { flex-wrap: wrap; }
+  #aero { flex: 1 0 100%; margin: 0; }
   #fonds { flex: 1; }
   #tous { width: auto; margin: 0; white-space: nowrap; font-size: 13.5px; }
   .leaflet-bottom { bottom: var(--panneau, 40%); }
+  #superpositions { padding: 10px 16px; }
+  #reperes { grid-template-columns: 1fr; gap: 6px; }
+  #vue { height: 44vh; }
+  #outils { flex-wrap: wrap; }
+  #atelier header { display: flex; }
+  #consigne { width: calc(100% - 90px); left: 14px; transform: none; }
 }
