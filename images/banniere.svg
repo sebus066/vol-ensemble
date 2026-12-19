@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-label="Vol ensemble : X-Plane 12 et Flight Simulator dans le même ciel">
+  <defs>
+    <linearGradient id="ciel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12305c"/><stop offset=".6" stop-color="#3f7fb8"/><stop offset="1" stop-color="#f6c79a"/>
+    </linearGradient>
+    <linearGradient id="trainee" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Avion de ligne vu de dessus, nez vers le haut -->
+    <g id="avion">
+      <path d="M-27 12h5v230h-5zM22 12h5v230h-5z" fill="url(#trainee)"/>
+      <path d="M0-72c5 0 8 10 8 22v28L72 22v11L8 14v36l21 16v8L0 66l-29 8v-8l21-16V14l-64 19V22L-8-22v-28c0-12 3-22 8-22z"/>
+      <path d="M-30-12h8v16h-8zM22-12h8v16h-8z"/>
+    </g>
+  </defs>
+  <rect width="1280" height="400" fill="url(#ciel)"/>
+  <path d="M0 338l120-46 95 30 130-62 150 66 110-38 140 52 125-58 150 50 120-40 140 46v62H0z" fill="#274a70" opacity=".55"/>
+  <path d="M0 372l170-40 160 30 190-42 180 44 210-38 170 34 200-32v72H0z" fill="#17324f"/>
+  <use href="#avion" transform="translate(905 190) rotate(58) scale(.82)" fill="#fff"/>
+  <use href="#avion" transform="translate(1110 105) rotate(58) scale(.82)" fill="#ffd9a8"/>
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#fff">
+    <text x="72" y="162" font-size="84" font-weight="700">Vol ensemble</text>
+    <text x="76" y="214" font-size="29">X-Plane 12 et Flight Simulator, dans le même ciel</text>
+    <text x="76" y="254" font-size="22" opacity=".9">Votre serveur privé, entre amis</text>
+  </g>
+</svg>

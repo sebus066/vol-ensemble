@@ -1,3 +1,5 @@
+![Vol ensemble : X-Plane 12 et Flight Simulator dans le même ciel](images/banniere.svg)
+
 # Vol ensemble
 
 Voler entre amis, l'un sur X-Plane 12 et l'autre sur Flight Simulator 2020 ou 2024, sans VATSIM ni IVAO.
