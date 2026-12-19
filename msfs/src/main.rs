@@ -1,4 +1,5 @@
 //! Programme à lancer à côté de Flight Simulator 2020 ou 2024.
+mod installes;
 mod modeles;
 mod simconnect;
 
@@ -134,7 +135,9 @@ struct Session<'a> {
     client: &'a Client,
     indicatif: &'a str,
     choix: Vec<(String, String)>,
-    installes: Vec<String>,
+    /// Titres des avions déjà pilotés ici, retenus d'une fois sur l'autre.
+    vus: &'a Path,
+    installes: Vec<installes::Installe>,
     titre: String,
     type_avion: String,
     msfs2024: bool,
@@ -206,6 +209,7 @@ impl Session<'_> {
                 REQ_TITRE => {
                     self.titre = m.texte(40);
                     self.type_avion = modeles::type_oaci(&m.texte(40 + 256), &self.titre);
+                    self.retenir();
                 }
                 r => {
                     if let (Some(a), Some(v)) = (self.avions.values_mut().find(|a| a.requete == r), m.valeurs()) {
@@ -213,10 +217,39 @@ impl Session<'_> {
                     }
                 }
             },
-            _ if m.requete() == REQ_LISTE => self.installes.extend(m.titres()),
+            _ if m.requete() == REQ_LISTE => {
+                self.installes.extend(m.titres().into_iter().map(|t| (String::new(), t)));
+                // La liste arrive en plusieurs messages : numéro, puis nombre total.
+                if m.u32(20) + 1 >= m.u32(24) {
+                    println!("{} avions disponibles", self.installes.len());
+                    self.tout_retirer();
+                }
+            }
             _ => {}
         }
         true
+    }
+
+    /// Retient le titre de l'avion piloté : c'est le plus sûr pour l'afficher plus tard.
+    fn retenir(&mut self) {
+        let (t, titre) = (&self.type_avion, &self.titre);
+        if t.is_empty() || titre.is_empty() || self.choix.iter().any(|(a, _)| a.eq_ignore_ascii_case(t)) {
+            return;
+        }
+        self.choix.push((t.clone(), titre.clone()));
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.vus) {
+            let _ = writeln!(f, "{t} = {titre}");
+        }
+        if self.avions.values().any(|a| a.type_avion == *t) {
+            self.tout_retirer();
+        }
+    }
+
+    /// Les avions sont recréés à l'image suivante, avec un meilleur choix de modèles.
+    fn tout_retirer(&mut self) {
+        for objet in self.avions.drain().filter_map(|(_, a)| a.objet) {
+            self.sim.retirer(objet, REQ_DIVERS);
+        }
     }
 
     fn image(&mut self, v: &[f64; 21]) {
@@ -403,7 +436,11 @@ fn lancer() -> Result<(), String> {
     let indicatif = config.valeur("indicatif");
     // Facultatif : lignes « C172 = titre exact de l'avion ».
     let choix = std::fs::read_to_string(dossier.join("modeles.txt")).unwrap_or_default();
-    let choix = Config::analyser(&choix).entrees().to_vec();
+    let mut choix = Config::analyser(&choix).entrees().to_vec();
+    let vus = dossier.join("modeles-vus.txt");
+    choix.extend_from_slice(Config::analyser(&std::fs::read_to_string(&vus).unwrap_or_default()).entrees());
+    let installes = installes::chercher();
+    println!("{} avions trouvés sur le disque", installes.len());
     let client = Client::connecter(&config.valeur("serveur"), &config.valeur("cle"))?;
 
     println!("En attente de Flight Simulator (laissez cette fenêtre ouverte)...");
@@ -414,7 +451,8 @@ fn lancer() -> Result<(), String> {
                 client: &client,
                 indicatif: &indicatif,
                 choix: choix.clone(),
-                installes: vec![],
+                vus: &vus,
+                installes: installes.clone(),
                 titre: String::new(),
                 type_avion: String::new(),
                 msfs2024: false,

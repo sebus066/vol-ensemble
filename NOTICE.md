@@ -140,6 +140,7 @@ Chacun voit l'autre avec un avion installé chez lui : le modèle peut donc êtr
 | « SimConnect.dll est introuvable » | L'étape 2 de la partie Flight Simulator |
 | « En attente d'un vol... » | Commencez un vol, le programme n'envoie rien depuis les menus |
 | Windows affiche un avertissement au lancement | Le programme n'est pas signé. Ne l'utilisez que s'il vient de la page de téléchargement ci-dessus |
+| Dans Flight Simulator, l'autre avion a le mauvais modèle | Chargez une fois un avion de ce type : le programme retient son nom dans `modeles-vus.txt`. Vous pouvez aussi l'imposer dans `modeles.txt` |
 | L'autre pilote est dans la liste mais invisible | Dans X-Plane, cherchez « VolEnsemble » dans `Log.txt`. Dans Flight Simulator, lisez la fenêtre du programme |
 
 Pour signaler un problème, ouvrez une [issue](https://github.com/sebus066/vol-ensemble/issues) avec le message affiché. N'y mettez jamais la clé ni votre adresse IP.

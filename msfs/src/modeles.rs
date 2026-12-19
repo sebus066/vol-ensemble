@@ -13,16 +13,17 @@ const TYPES: &[(&[&str], &[&str], &[&str])] = &[
     (&["C25", "C5", "C6", "C7", "SF50", "E5", "CL", "GL", "FA", "LJ", "PC24"], &["cj4", "longitude", "pc-24", "vision"], &["Cessna CJ4 Citation Asobo"]),
     (&["BE9", "BE20", "BE30", "B350", "AT4", "AT7", "DH8"], &["king air", "b350", "c90"], &["Beechcraft King Air 350i Asobo"]),
     (&["TBM", "PC12", "PC6", "EVOT", "PA46"], &["tbm", "pc-12"], &["TBM 930 Asobo"]),
-    (&["DA62", "DA42", "BE58", "BE5", "BE6", "BE7", "PA3", "PA44", "P68"], &["da62", "baron"], &["DA62 Asobo"]),
+    (&["DA62", "DA42", "BE58", "BE5", "BE6", "BE7", "PA3", "PA44", "P68", "C310", "C340", "C402", "C414", "C421"], &["da62", "baron"], &["DA62 Asobo"]),
     (&["SR2", "COL", "M20", "RV"], &["sr22"], &["SR22 Asobo"]),
-    (&["DR4", "PA28", "P28"], &["dr400", "dr 400", "robin"], &["DR400 Asobo"]),
+    (&["DR4", "PA28", "P28"], &["dr400", "dr 400", "robin", "172", "skyhawk"], &["DR400 Asobo", "Cessna Skyhawk G1000 Asobo"]),
     (&["DA4", "DV20"], &["da40"], &["DA40-NG Asobo"]),
     (&["PA18", "J3", "L5", "SAVG"], &["savage", "cub"], &["Savage Cub Asobo"]),
     (&["F1", "F2", "F3", "F4", "F5", "RFAL", "EUFI", "MIR", "SU"], &["f/a-18", "f18", "f-18"], &["Extra 330 Asobo"]),
 ];
 
-/// Titres à essayer dans l'ordre. `le_mien` existe forcément, il sert de dernier recours.
-pub fn candidats(oaci: &str, choix: &[(String, String)], installes: &[String], le_mien: &str) -> Vec<String> {
+/// Titres à essayer dans l'ordre : `choix` (modeles.txt, puis avions déjà pilotés), avions
+/// installés du même type, puis proches. `le_mien` existe forcément, il sert de dernier recours.
+pub fn candidats(oaci: &str, choix: &[(String, String)], installes: &[(String, String)], le_mien: &str) -> Vec<String> {
     let oaci = oaci.to_uppercase();
     let mut liste: Vec<String> = choix
         .iter()
@@ -30,8 +31,14 @@ pub fn candidats(oaci: &str, choix: &[(String, String)], installes: &[String], l
         .map(|(_, titre)| titre.clone())
         .collect();
     let famille = TYPES.iter().find(|(types, _, _)| types.iter().any(|t| oaci.starts_with(t)));
-    let chercher = |mot: &str| installes.iter().filter(|t| t.to_lowercase().contains(mot)).min_by_key(|t| t.len()).cloned();
+    let chercher = |mot: &str| {
+        let titres = installes.iter().map(|(_, t)| t).filter(|t| t.to_lowercase().contains(mot));
+        titres.min_by_key(|t| t.len()).cloned()
+    };
     if !oaci.is_empty() {
+        let mut memes: Vec<&String> = installes.iter().filter(|(t, _)| *t == oaci).map(|(_, titre)| titre).collect();
+        memes.sort_by_key(|t| t.len());
+        liste.extend(memes.into_iter().take(3).cloned());
         liste.extend(chercher(&oaci.to_lowercase()));
     }
     if let Some((_, mots, connus)) = famille {
@@ -95,12 +102,15 @@ mod tests {
 
     #[test]
     fn ordre_des_candidats() {
-        let installes = vec!["Cessna 172 Classic Floats".into(), "Cessna 172 Classic".into()];
+        let installes = ["Cessna 172 Classic Floats", "Cessna 172 Classic"].map(|t| (String::new(), t.to_string()));
         let choix = vec![("c172".to_string(), "Mon 172".to_string())];
         assert_eq!(
             candidats("C172", &choix, &installes, "DA62 Asobo"),
             ["Mon 172", "Cessna 172 Classic", "Cessna Skyhawk G1000 Asobo", "DA62 Asobo"]
         );
         assert_eq!(candidats("ZZZZ", &[], &[], "DA62 Asobo"), ["DA62 Asobo"]);
+        // Le type déclaré suffit, même si le titre ne dit rien.
+        let installes = [("DR40".to_string(), "Avion 7".to_string())];
+        assert_eq!(candidats("DR40", &[], &installes, "Baron")[0], "Avion 7");
     }
 }
