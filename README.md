@@ -14,7 +14,7 @@ Voler entre amis, l'un sur X-Plane 12 et l'autre sur Flight Simulator 2020 ou 20
 | Pilote sur X-Plane 12 (Mac) | [VolEnsemble-XPlane-Mac.zip](https://github.com/sebus066/vol-ensemble/releases/download/v0.1.0/VolEnsemble-XPlane-Mac.zip) |
 | Hébergeur du serveur (Linux 64 bits) | [VolEnsemble-Serveur-Linux.zip](https://github.com/sebus066/vol-ensemble/releases/download/v0.1.0/VolEnsemble-Serveur-Linux.zip) |
 
-**[Lire la notice d'utilisation](NOTICE.md)** pour installer, se connecter et résoudre les problèmes.
+**[Lire la notice d'utilisation](NOTICE.md)** ou [la télécharger en PDF](https://github.com/sebus066/vol-ensemble/releases/download/v0.1.0/Notice-Vol-Ensemble.pdf) pour installer, se connecter et résoudre les problèmes.
 
 ## Comment ça marche
 

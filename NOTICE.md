@@ -4,6 +4,7 @@ Une personne héberge le serveur, puis chaque pilote installe la partie qui corr
 Tous les fichiers sont sur la [page de téléchargement](https://github.com/sebus066/vol-ensemble/releases).
 
 - [Héberger le serveur](#héberger-le-serveur)
+- [Ouvrir l'accès à un ami](#ouvrir-laccès-à-un-ami)
 - [Pilote sur X-Plane 12 (Mac)](#pilote-sur-x-plane-12-mac)
 - [Pilote sur Flight Simulator (Windows)](#pilote-sur-flight-simulator-windows)
 - [Premier vol ensemble](#premier-vol-ensemble)
@@ -20,14 +21,74 @@ Il faut une machine Linux 64 bits (Intel ou AMD) qui reste allumée, avec Docker
 
 Donnez la clé seulement aux personnes qui volent avec vous : elle permet de se connecter et de voir les positions.
 
-### Donner accès à un ami
+## Ouvrir l'accès à un ami
 
-| Solution | À faire | Adresse à donner |
+Cette partie concerne seulement la personne qui héberge le serveur. Les autres pilotes n'ont aucun port à ouvrir chez eux.
+
+### 1. Rediriger le port dans la box
+
+Dans l'interface de la box, ouvrez « Redirection de port » ou « NAT/PAT », puis créez cette règle :
+
+| Champ | Valeur |
+|---|---|
+| Protocole | **UDP** (pas TCP) |
+| Port externe | **24512** |
+| Port interne | **24512** |
+| Appareil ou IP de destination | L'adresse locale du serveur, par exemple `192.168.1.50` |
+
+Dans la partie DHCP de la box, attribuez une adresse fixe au serveur. Sinon, son adresse peut changer et la règle ne marche plus.
+
+### 2. Autoriser le port sur le serveur
+
+Vérifiez si un pare-feu est actif avec `sudo ufw status`. S'il répond « active », lancez :
+
+```
+sudo ufw allow 24512/udp
+```
+
+### 3. Utiliser un nom de domaine (facultatif)
+
+Un nom comme `vol.exemple.fr` est plus simple à donner qu'une adresse IP. Chez le fournisseur du domaine, créez cet enregistrement DNS :
+
+| Type | Nom | Valeur |
 |---|---|---|
-| Redirection de port | Dans la box, rediriger le port **UDP 24512** vers le serveur | Votre adresse IP publique |
-| Tailscale | L'installer sur le serveur et chez l'ami, puis lui partager la machine | L'adresse Tailscale du serveur, en `100.x.x.x` |
+| **A** | `vol` | L'adresse IP publique de la box |
 
-Les pilotes qui sont sur le même réseau que le serveur utilisent son adresse locale.
+- N'ajoutez pas d'enregistrement AAAA (IPv6) pour ce nom : le serveur ne répond qu'en IPv4.
+- Chez Cloudflare, mettez le nuage en gris (« DNS uniquement »). Le nuage orange bloque la connexion.
+- La redirection du port dans la box reste nécessaire.
+- Il n'y a rien à régler dans Nginx Proxy Manager, et aucun certificat SSL à créer : le serveur utilise l'UDP et chiffre déjà les échanges avec la clé du groupe.
+- Si l'adresse IP publique change, mettez l'enregistrement à jour.
+
+Pour vérifier, cette commande doit afficher l'adresse IP publique de la box :
+
+```
+dig +short vol.exemple.fr
+```
+
+### 4. Donner les informations à l'ami
+
+Envoyez-lui en message privé :
+
+- **l'adresse du serveur** : le nom de domaine, sans `https://`, ou l'adresse IP publique affichée dans l'interface de la box ;
+- **la clé du groupe**.
+
+Le port 24512 est ajouté automatiquement. Les pilotes qui sont sur le même réseau que le serveur utilisent son adresse locale.
+
+### 5. Vérifier la connexion
+
+Quand l'ami se connecte, son indicatif doit apparaître avec un `+` devant :
+
+```
+docker logs --tail 20 vol-ensemble
+```
+
+### Si la redirection est impossible
+
+Certains opérateurs partagent une adresse IPv4 entre plusieurs clients, et la box peut alors refuser le port 24512. Deux solutions :
+
+- demander à l'opérateur une adresse IPv4 complète (« full stack ») ;
+- installer Tailscale sur le serveur et chez l'ami, lui partager la machine, puis lui donner l'adresse Tailscale du serveur, en `100.x.x.x`. Aucun port n'est à ouvrir.
 
 ## Pilote sur X-Plane 12 (Mac)
 
@@ -43,6 +104,12 @@ Les pilotes qui sont sur le même réseau que le serveur utilisent son adresse l
 4. Choisissez de nouveau **Se connecter**. La fenêtre « Vol ensemble » affiche « Connecté ».
 
 Avec `auto = oui`, la connexion se fait au démarrage de X-Plane.
+
+Si le plugin n'apparaît pas dans le menu, macOS l'a peut-être bloqué. Dans le Terminal, placez-vous dans le dossier de X-Plane, lancez cette commande, puis relancez X-Plane :
+
+```
+xattr -dr com.apple.quarantine Resources/plugins/VolEnsemble
+```
 
 ## Pilote sur Flight Simulator (Windows)
 
@@ -69,7 +136,7 @@ Chacun voit l'autre avec un avion installé chez lui : le modèle peut donc êtr
 | Ce que vous voyez | À vérifier |
 |---|---|
 | « Serveur injoignable » ou « Problème : ... le serveur ne répond pas » | L'adresse, la clé (une mauvaise clé donne le même message), la redirection du port en **UDP**, et que le serveur tourne |
-| Le plugin n'apparaît pas dans X-Plane sur Mac | Dans le dossier de X-Plane, lancez `xattr -dr com.apple.quarantine Resources/plugins/VolEnsemble`, puis relancez X-Plane |
+| Le plugin n'apparaît pas dans X-Plane sur Mac | La commande à la fin de la partie X-Plane |
 | « SimConnect.dll est introuvable » | L'étape 2 de la partie Flight Simulator |
 | « En attente d'un vol... » | Commencez un vol, le programme n'envoie rien depuis les menus |
 | Windows affiche un avertissement au lancement | Le programme n'est pas signé. Ne l'utilisez que s'il vient de la page de téléchargement ci-dessus |
