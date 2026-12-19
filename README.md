@@ -2,45 +2,34 @@
 
 Voler entre amis, l'un sur X-Plane 12 et l'autre sur Flight Simulator 2020 ou 2024, sans VATSIM ni IVAO.
 
-| Élément | Où | Dossier après construction |
-|---|---|---|
-| Serveur (relais UDP) | Linux 64 bits, par exemple le N150 | `dist/serveur` |
-| Plugin X-Plane 12 | Mac | `dist/VolEnsemble` |
-| Programme Flight Simulator | PC Windows | `dist/FlightSimulator` |
+> Version d'essai : le programme Flight Simulator n'a pas encore été testé dans le vrai simulateur.
 
-## 1. Serveur
+## Télécharger
 
-Copier `dist/serveur` sur la machine, puis choisir une des deux méthodes, pas les deux.
+| Pour | Fichier |
+|---|---|
+| Pilote sur Flight Simulator 2020 ou 2024 (Windows) | [VolEnsemble-FlightSimulator.zip](https://github.com/sebus066/vol-ensemble/releases/download/v0.1.0/VolEnsemble-FlightSimulator.zip) |
+| Pilote sur X-Plane 12 (Mac) | [VolEnsemble-XPlane-Mac.zip](https://github.com/sebus066/vol-ensemble/releases/download/v0.1.0/VolEnsemble-XPlane-Mac.zip) |
+| Hébergeur du serveur (Linux 64 bits) | [VolEnsemble-Serveur-Linux.zip](https://github.com/sebus066/vol-ensemble/releases/download/v0.1.0/VolEnsemble-Serveur-Linux.zip) |
 
-**Docker**, dans ce dossier :
+**[Lire la notice d'utilisation](NOTICE.md)** pour installer, se connecter et résoudre les problèmes.
 
-- démarrer ou mettre à jour : `docker compose up -d --build`
-- afficher la clé du groupe : `docker exec vol-ensemble cat /donnees/cle.txt`
-- journal : `docker logs -f vol-ensemble`
+## Comment ça marche
 
-**Sans Docker** : `sudo sh installer.sh`. Le script installe un service systemd et affiche la clé du groupe, conservée dans
-`/var/lib/vol-ensemble/cle.txt`. Journal : `journalctl -u vol-ensemble -f`.
+Chaque simulateur envoie sa position 20 fois par seconde à un petit serveur, qui la transmet aux autres.
+Le plugin ou le programme affiche alors leurs avions avec un mouvement lissé, le train, les volets et les feux.
 
-Pour un ami hors du réseau local, deux possibilités :
+- **X-Plane** utilise les packs CSL présents dans `Resources/plugins` (fichiers `xsb_aircraft.txt`), sinon ses propres avions statiques.
+- **Flight Simulator** utilise un avion installé du même type ou proche.
 
-- rediriger le port **UDP 24512** de la box vers le serveur et lui donner l'adresse publique ;
-- utiliser un réseau privé comme Tailscale, sans rien ouvrir sur la box.
+## Serveur sans Docker
 
-## 2. X-Plane
-
-Copier `dist/VolEnsemble` dans `Resources/plugins`, remplir `config.txt` (créé au premier
-lancement), puis menu **Plugins > Vol ensemble > Se connecter**. Le fichier est relu à chaque connexion.
-
-Les modèles viennent des packs CSL présents dans `Resources/plugins` (fichiers `xsb_aircraft.txt`),
-sinon des avions statiques de X-Plane. Un indicatif comme AFR123 choisit la livrée Air France si elle existe.
-
-## 3. Flight Simulator
-
-Donner `dist/FlightSimulator` à l'ami, avec l'adresse et la clé. Tout est dans `LISEZMOI.txt`.
+Dans le dossier du serveur, `sudo sh installer.sh` installe un service systemd et affiche la clé,
+conservée dans `/var/lib/vol-ensemble/cle.txt`. Ne pas l'utiliser en même temps que Docker.
 
 ## Développement
 
-- `./construire.sh` construit tout dans `dist/` ; `cargo test` lance les tests.
+- `./construire.sh` construit tout dans `dist/`, depuis un Mac avec Rust et `mingw-w64` ; `cargo test` lance les tests.
 - `faux-avion <serveur> <fichier de clé> [type] [droite] [devant] [indicatif]` ajoute un avion de test en patrouille.
 - `faux-simconnect` remplace Flight Simulator : copier `libfaux_simconnect.dylib` à côté de
   `vol-ensemble-msfs` compilé pour Mac.
