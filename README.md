@@ -1,4 +1,4 @@
-![Vol ensemble : X-Plane 12 et Flight Simulator dans le même ciel](images/banniere.svg)
+![Vol ensemble : un A320 et un Robin DR400 volent ensemble au-dessus des nuages](images/banniere.jpg)
 
 # Vol ensemble
 
