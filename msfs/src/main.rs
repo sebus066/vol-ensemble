@@ -14,6 +14,7 @@ use std::{
     collections::HashMap,
     io::{BufRead, Write},
     path::{Path, PathBuf},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
@@ -117,16 +118,39 @@ fn commandes(e: &Etat) -> [u32; 8] {
     ]
 }
 
+/// Mesures faites par ce simulateur sur un avion affiché : altitude du terrain, hauteur de
+/// l'avion posé, assiette posé, altitude réelle.
+type Mesures = [f64; 4];
+
+/// Altitude et tangage à donner à l'avion. Chaque simulateur a son relief et ses modèles :
+/// on raisonne à partir des roues. `sol` va de 0 en vol à 1 posé, `reglage` vient des touches + et -.
+fn altitude_et_tangage(e: &Etat, mesures: Option<Mesures>, sol: f64, reglage: f64) -> (f64, f64) {
+    let tangage = e.tangage as f64;
+    let Some([terrain, hauteur, assiette, _]) = mesures else { return (e.alt + reglage, tangage) };
+    // Certains modèles n'annoncent pas leur hauteur : celle de l'avion d'origine est plus juste que zéro.
+    let hauteur = if (0.1..20.0).contains(&hauteur) { hauteur } else { e.hauteur as f64 };
+    let roues = e.alt - e.hauteur as f64;
+    let mut alt = roues + hauteur;
+    // Un terrain très différent de celui de l'autre simulateur est une mesure fausse ou absente.
+    if !e.au_sol || (terrain - roues).abs() < 150.0 {
+        let pose = terrain + hauteur;
+        alt = (alt + (pose - alt) * sol).max(pose);
+    }
+    let a_larret = e.v_nord.hypot(e.v_est) < 15.0;
+    (alt + reglage, if a_larret { tangage + (-assiette - tangage) * sol } else { tangage })
+}
+
 struct Avion {
     type_avion: String,
-    titres: Vec<String>,
+    modeles: Vec<Modele>,
     essai: usize,
+    /// Modèle choisi avec la touche Entrée, à retenir s'il se charge.
+    a_noter: bool,
     requete: u32,
     envoi: u32,
     objet: Option<u32>,
     commandes: Option<[u32; 8]>,
-    /// Altitude du terrain, hauteur et assiette de l'avion posé, selon ce simulateur.
-    terrain: Option<[f64; 3]>,
+    mesures: Option<Mesures>,
     sol: f64,
 }
 
@@ -134,11 +158,15 @@ struct Session<'a> {
     sim: Liaison<'a>,
     client: &'a Client,
     indicatif: &'a str,
-    choix: Vec<(String, String)>,
-    /// Titres des avions déjà pilotés ici, retenus d'une fois sur l'autre.
-    vus: &'a Path,
-    installes: Vec<installes::Installe>,
-    titre: String,
+    choix: Vec<(String, Modele)>,
+    /// Dossier du programme, où l'on retient les modèles d'une fois sur l'autre.
+    dossier: &'a Path,
+    entree: &'a mpsc::Receiver<String>,
+    /// Réglages de hauteur en mètres, par titre d'avion.
+    hauteurs: HashMap<String, f64>,
+    disque: &'a [installes::Installe],
+    liste: Vec<Modele>,
+    modele: Modele,
     type_avion: String,
     msfs2024: bool,
     pause: bool,
@@ -155,6 +183,8 @@ impl Session<'_> {
         }
         self.sim.definir_texte(DEF_TITRE, "TITLE");
         self.sim.definir_texte(DEF_TITRE, "ATC MODEL");
+        // Inconnue de Flight Simulator 2020 : à laisser en dernier.
+        self.sim.definir_texte(DEF_TITRE, "LIVERY NAME");
         for (variable, unite) in [
             ("PLANE LATITUDE", "degrees"),
             ("PLANE LONGITUDE", "degrees"),
@@ -168,6 +198,7 @@ impl Session<'_> {
         self.sim.definir(DEF_SOL, "GROUND ALTITUDE", "meters");
         self.sim.definir(DEF_SOL, "STATIC CG TO GROUND", "meters");
         self.sim.definir(DEF_SOL, "STATIC PITCH", "degrees");
+        self.sim.definir(DEF_SOL, "PLANE ALTITUDE", "meters");
         for (id, nom) in EV_FIGER.iter().chain(&EV_COMMANDES) {
             self.sim.nommer(*id, nom);
         }
@@ -194,7 +225,7 @@ impl Session<'_> {
                 let envoi = m.u32(16);
                 if let Some(id) = self.avions.iter().find(|(_, a)| a.objet.is_none() && a.envoi == envoi).map(|(id, _)| *id) {
                     let a = self.avions.get_mut(&id).unwrap();
-                    println!("  « {} » n'est pas installé", a.titres[a.essai]);
+                    println!("  « {} » n'est pas installé", a.modeles[a.essai].0);
                     a.essai += 1;
                     self.creer(id);
                 }
@@ -207,21 +238,21 @@ impl Session<'_> {
                     }
                 }
                 REQ_TITRE => {
-                    self.titre = m.texte(40);
-                    self.type_avion = modeles::type_oaci(&m.texte(40 + 256), &self.titre);
+                    self.modele = (m.texte(40), m.texte(40 + 512));
+                    self.type_avion = modeles::type_oaci(&m.texte(40 + 256), &self.modele.0);
                     self.retenir();
                 }
                 r => {
                     if let (Some(a), Some(v)) = (self.avions.values_mut().find(|a| a.requete == r), m.valeurs()) {
-                        a.terrain = Some(v);
+                        a.mesures = Some(v);
                     }
                 }
             },
             _ if m.requete() == REQ_LISTE => {
-                self.installes.extend(m.titres().into_iter().map(|t| (String::new(), t)));
+                self.liste.extend(m.modeles());
                 // La liste arrive en plusieurs messages : numéro, puis nombre total.
                 if m.u32(20) + 1 >= m.u32(24) {
-                    println!("{} avions disponibles", self.installes.len());
+                    println!("{} modèles et livrées disponibles", self.liste.len());
                     self.tout_retirer();
                 }
             }
@@ -230,19 +261,71 @@ impl Session<'_> {
         true
     }
 
-    /// Retient le titre de l'avion piloté : c'est le plus sûr pour l'afficher plus tard.
+    /// Retient l'avion piloté ici : c'est le plus sûr pour l'afficher plus tard.
     fn retenir(&mut self) {
-        let (t, titre) = (&self.type_avion, &self.titre);
-        if t.is_empty() || titre.is_empty() || self.choix.iter().any(|(a, _)| a.eq_ignore_ascii_case(t)) {
+        let t = &self.type_avion;
+        if t.is_empty() || self.modele.0.is_empty() || self.choix.iter().any(|(a, m)| a.eq_ignore_ascii_case(t) && *m == self.modele) {
             return;
         }
-        self.choix.push((t.clone(), titre.clone()));
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.vus) {
-            let _ = writeln!(f, "{t} = {titre}");
-        }
-        if self.avions.values().any(|a| a.type_avion == *t) {
+        self.noter("modeles-vus.txt", t, &self.modele);
+        let nouveau = !self.choix.iter().any(|(a, _)| a.eq_ignore_ascii_case(t));
+        self.choix.push((t.clone(), self.modele.clone()));
+        if nouveau && self.avions.values().any(|a| a.type_avion == self.type_avion) {
             self.tout_retirer();
         }
+    }
+
+    fn noter(&self, fichier: &str, oaci: &str, modele: &Modele) {
+        let f = std::fs::OpenOptions::new().create(true).append(true).open(self.dossier.join(fichier));
+        if let Ok(mut f) = f {
+            let _ = f.write_all(modeles::ecrire_choix(oaci, modele).as_bytes());
+        }
+    }
+
+    /// Le pilote le plus proche, que visent les touches.
+    fn proche(&self) -> Option<(u64, Etat)> {
+        let moi = self.moi.as_ref()?;
+        let distance = |e: &Etat| {
+            let (n, est) = decalage_m((moi.lat, moi.lon), (e.lat, e.lon));
+            n.hypot(est)
+        };
+        self.client.distants().into_iter().min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
+    }
+
+    /// « + » et « - » règlent la hauteur par pas de 10 cm ; Entrée seule change de modèle.
+    fn commande(&mut self, ligne: &str) {
+        let Some((id, e)) = self.proche() else {
+            println!("Aucun autre pilote connecté.");
+            return;
+        };
+        let pas: f64 = ligne.chars().map(|c| ((c == '+') as i8 - (c == '-') as i8) as f64 * 0.1).sum();
+        if ligne.trim().is_empty() {
+            self.changer_de_modele(id, &e);
+        } else if let Some((titre, _)) = self.avions.get(&id).and_then(|a| a.modeles.get(a.essai)).filter(|_| pas != 0.0) {
+            let titre = titre.clone();
+            let h = self.hauteurs.entry(titre.clone()).or_default();
+            *h = ((*h + pas) * 10.0).round() / 10.0;
+            println!("{} : hauteur réglée à {h:+.1} m", e.indicatif);
+            let texte: String = self.hauteurs.iter().map(|(t, h)| format!("{t}\t{h}\n")).collect();
+            let _ = std::fs::write(self.dossier.join("hauteurs.txt"), texte);
+        }
+    }
+
+    /// L'avion est peut-être invisible, ou mal choisi.
+    fn changer_de_modele(&mut self, id: u64, e: &Etat) {
+        let Some(a) = self.avions.get_mut(&id) else { return };
+        // Création en cours ; quand tous les modèles ont échoué, on reprend au premier.
+        if a.modeles.is_empty() || (a.objet.is_none() && a.essai < a.modeles.len()) {
+            return;
+        }
+        let ancien = a.objet.take();
+        a.essai = (a.essai + 1) % a.modeles.len();
+        (a.mesures, a.commandes, a.a_noter) = (None, None, true);
+        println!("{} : essai du modèle {} sur {}", e.indicatif, a.essai + 1, a.modeles.len());
+        if let Some(objet) = ancien {
+            self.sim.retirer(objet, REQ_DIVERS);
+        }
+        self.creer(id);
     }
 
     /// Les avions sont recréés à l'image suivante, avec un meilleur choix de modèles.
@@ -256,7 +339,7 @@ impl Session<'_> {
         let dt = self.image.elapsed().as_secs_f64();
         self.image = Instant::now();
         // Dans les menus, le simulateur place l'avion au point 0°, 0°.
-        if self.titre.is_empty() || (v[0].abs() < 0.05 && v[1].abs() < 0.05) {
+        if self.modele.0.is_empty() || (v[0].abs() < 0.05 && v[1].abs() < 0.05) {
             self.client.suspendre();
             self.moi = None;
             return;
@@ -282,13 +365,18 @@ impl Session<'_> {
                 println!("{} ({}) rejoint le vol", e.indicatif, e.type_avion);
                 let avion = Avion {
                     type_avion: e.type_avion.clone(),
-                    titres: modeles::candidats(&e.type_avion, &self.choix, &self.installes, &self.titre),
+                    modeles: modeles::candidats(
+                        &e.type_avion,
+                        &modeles::Catalogue { choix: &self.choix, disque: self.disque, liste: &self.liste },
+                        &self.modele,
+                    ),
+                    a_noter: false,
                     essai: 0,
                     requete: 0,
                     envoi: 0,
                     objet: None,
                     commandes: None,
-                    terrain: None,
+                    mesures: None,
                     sol: e.au_sol as u8 as f64,
                 };
                 self.avions.insert(*id, avion);
@@ -301,7 +389,7 @@ impl Session<'_> {
     fn creer(&mut self, id: u64) {
         let etat = self.client.distants().into_iter().find(|(i, _)| *i == id).map(|(_, e)| e);
         let Some(a) = self.avions.get_mut(&id) else { return };
-        let (Some(titre), Some(e)) = (a.titres.get(a.essai), etat) else { return };
+        let (Some(modele), Some(e)) = (a.modeles.get(a.essai), etat) else { return };
         self.requete += 1;
         a.requete = self.requete;
         let position = PositionInitiale {
@@ -314,7 +402,7 @@ impl Session<'_> {
             au_sol: e.au_sol as u32,
             vitesse: (e.v_nord.hypot(e.v_est) as f64 * 1.943_844) as u32,
         };
-        self.sim.creer(titre, &e.indicatif, position, a.requete, self.msfs2024);
+        self.sim.creer(modele, &e.indicatif, position, a.requete, self.msfs2024);
         a.envoi = self.sim.dernier_envoi();
     }
 
@@ -326,13 +414,21 @@ impl Session<'_> {
             }
             return;
         };
-        println!("  affiché avec « {} »", a.titres[a.essai]);
+        let modele = a.modeles[a.essai].clone();
+        println!("  affiché avec « {} », livrée « {} »", modele.0, modele.1);
+        println!("  Invisible ? Tapez Entrée pour changer de modèle. Trop bas ou trop haut ? Tapez + ou - puis Entrée.");
         a.objet = Some(objet);
+        let choisi = std::mem::take(&mut a.a_noter).then(|| a.type_avion.clone());
         self.sim.liberer(objet, REQ_DIVERS);
         for (id, _) in EV_FIGER {
             self.sim.emettre(objet, id, 1);
         }
         self.sim.demander(a.requete, DEF_SOL, objet, IMAGE);
+        if let Some(oaci) = choisi {
+            self.noter("modeles-choisis.txt", &oaci, &modele);
+            self.choix.retain(|(t, m)| *t != oaci || *m != modele);
+            self.choix.insert(0, (oaci, modele));
+        }
     }
 
     fn placer(&mut self, id: u64, e: &Etat, dt: f64) {
@@ -340,16 +436,8 @@ impl Session<'_> {
         let pas = dt.clamp(0.0, 0.5);
         a.sol = (a.sol + if e.au_sol { pas } else { -pas }).clamp(0.0, 1.0);
         let Some(objet) = a.objet else { return };
-        let (mut alt, mut tangage) = (e.alt, e.tangage as f64);
-        if let Some([terrain, hauteur, assiette]) = a.terrain {
-            // Chaque simulateur a son relief et ses modèles : on raisonne à partir des roues.
-            let pose = terrain + hauteur;
-            alt = e.alt - e.hauteur as f64 + hauteur;
-            alt = (alt + (pose - alt) * a.sol).max(pose);
-            if e.v_nord.hypot(e.v_est) < 15.0 {
-                tangage += (-assiette - tangage) * a.sol;
-            }
-        }
+        let reglage = self.hauteurs.get(&a.modeles[a.essai].0).copied().unwrap_or(0.0);
+        let (alt, tangage) = altitude_et_tangage(e, a.mesures, a.sol, reglage);
         self.sim.ecrire(DEF_POSITION, objet, &[e.lat, e.lon, alt, -tangage, -e.roulis as f64, e.cap as f64]);
         let nouvelles = commandes(e);
         for (i, (evenement, _)) in EV_COMMANDES.iter().enumerate() {
@@ -368,7 +456,7 @@ impl Session<'_> {
             Reseau::Erreur(e) => println!("Serveur injoignable : {e}"),
         }
         let Some(moi) = &self.moi else { return };
-        for (_, e) in self.client.distants() {
+        for (id, e) in self.client.distants() {
             let (n, est) = decalage_m((moi.lat, moi.lon), (e.lat, e.lon));
             println!(
                 "  {} ({}) à {:.1} NM au {:03.0}, {:.0} ft",
@@ -378,6 +466,15 @@ impl Session<'_> {
                 est.atan2(n).to_degrees().rem_euclid(360.0),
                 e.alt / PIED
             );
+            let Some(a) = self.avions.get(&id) else { continue };
+            if let Some([terrain, hauteur, _, altitude]) = a.mesures {
+                println!(
+                    "    ici : avion à {altitude:.2} m, terrain à {terrain:.2} m, hauteur du modèle {hauteur:.2} m (origine {:.2} m, {}), réglage {:+.1} m",
+                    e.hauteur,
+                    if e.au_sol { "au sol" } else { "en vol" },
+                    self.hauteurs.get(&a.modeles[a.essai].0).unwrap_or(&0.0)
+                );
+            }
         }
     }
 
@@ -392,6 +489,9 @@ impl Session<'_> {
                 if !self.recevoir(m) {
                     return;
                 }
+            }
+            while let Ok(ligne) = self.entree.try_recv() {
+                self.commande(&ligne);
             }
             if affichage.elapsed() > Duration::from_secs(10) {
                 affichage = Instant::now();
@@ -434,14 +534,27 @@ fn lancer() -> Result<(), String> {
     let biblio = Bibliotheque::charger()?;
     let config = configurer(&dossier.join("config.txt"))?;
     let indicatif = config.valeur("indicatif");
-    // Facultatif : lignes « C172 = titre exact de l'avion ».
-    let choix = std::fs::read_to_string(dossier.join("modeles.txt")).unwrap_or_default();
-    let mut choix = Config::analyser(&choix).entrees().to_vec();
-    let vus = dossier.join("modeles-vus.txt");
-    choix.extend_from_slice(Config::analyser(&std::fs::read_to_string(&vus).unwrap_or_default()).entrees());
-    let installes = installes::chercher();
-    println!("{} avions trouvés sur le disque", installes.len());
+    // Les choix faits avec Entrée (le dernier d'abord), puis modeles.txt, puis les avions déjà pilotés.
+    let lire = |f: &str| {
+        let octets = std::fs::read(dossier.join(f)).unwrap_or_default();
+        modeles::lire_choix(&String::from_utf8_lossy(&octets))
+    };
+    let mut choix: Vec<_> = lire("modeles-choisis.txt").into_iter().rev().collect();
+    choix.extend(lire("modeles.txt"));
+    choix.extend(lire("modeles-vus.txt"));
+    let disque = installes::chercher();
+    println!("{} avions trouvés sur le disque", disque.len());
     let client = Client::connecter(&config.valeur("serveur"), &config.valeur("cle"))?;
+
+    let (touche, entree) = mpsc::channel();
+    std::thread::spawn(move || {
+        for ligne in std::io::stdin().lock().lines() {
+            let Ok(ligne) = ligne else { break };
+            if touche.send(ligne).is_err() {
+                break;
+            }
+        }
+    });
 
     println!("En attente de Flight Simulator (laissez cette fenêtre ouverte)...");
     loop {
@@ -451,9 +564,16 @@ fn lancer() -> Result<(), String> {
                 client: &client,
                 indicatif: &indicatif,
                 choix: choix.clone(),
-                vus: &vus,
-                installes: installes.clone(),
-                titre: String::new(),
+                dossier: &dossier,
+                entree: &entree,
+                hauteurs: std::fs::read_to_string(dossier.join("hauteurs.txt"))
+                    .unwrap_or_default()
+                    .lines()
+                    .filter_map(|l| l.rsplit_once('\t').and_then(|(t, h)| Some((t.to_string(), h.parse().ok()?))))
+                    .collect(),
+                disque: &disque,
+                liste: vec![],
+                modele: Modele::default(),
                 type_avion: String::new(),
                 msfs2024: false,
                 pause: false,
@@ -490,5 +610,20 @@ mod tests {
         let e = vers_etat(&v, "A", "C172", false);
         assert_eq!((e.tangage, e.roulis, e.v_nord, e.train), (5.0, 20.0, 50.0, 1.0));
         assert_eq!(vers_etat(&v, "A", "C172", true).v_nord, 0.0);
+    }
+
+    #[test]
+    fn roues_au_sol() {
+        let mut e = vers_etat(&[0.0; 21], "A", "DR40", false);
+        (e.alt, e.hauteur, e.au_sol, e.tangage) = (1315.2, 0.9, true, 6.0);
+        // Relief 5 m plus haut ici, modèle dont l'origine est à 1,2 m des roues.
+        assert_eq!(altitude_et_tangage(&e, Some([1319.3, 1.2, -4.0, 0.0]), 1.0, 0.0), (1320.5, 4.0));
+        // Hauteur du modèle inconnue : celle de l'avion d'origine.
+        assert_eq!(altitude_et_tangage(&e, Some([1319.3, 0.0, 0.0, 0.0]), 1.0, 0.0).0, 1319.3 + e.hauteur as f64);
+        // Terrain non mesuré : on garde l'altitude reçue, avec le réglage.
+        assert!((altitude_et_tangage(&e, Some([0.0, 0.0, 0.0, 0.0]), 1.0, 0.3).0 - 1315.5).abs() < 1e-6);
+        // En vol, jamais sous le relief.
+        e.au_sol = false;
+        assert_eq!(altitude_et_tangage(&e, Some([1400.0, 1.0, 0.0, 0.0]), 0.0, 0.0).0, 1401.0);
     }
 }

@@ -18,6 +18,13 @@
 Conseil : dans les options du simulateur, désactivez le trafic IA et le
 multijoueur pour ne voir que vos amis.
 
+Si l'avion de votre ami est invisible ou faux, cliquez dans la fenêtre de Vol
+ensemble et appuyez sur Entrée : le modèle suivant est essayé. Le dernier
+modèle choisi est retenu dans modeles-choisis.txt.
+
+S'il flotte ou s'enfonce au sol, tapez + (monter) ou - (descendre) puis Entrée.
+Chaque signe vaut 10 cm : +++++ monte de 50 cm. Le réglage est retenu.
+
 Pour imposer un avion, créez un fichier modeles.txt avec une ligne par type,
 en utilisant le titre exact de l'avion dans le simulateur :
    C172 = Cessna Skyhawk G1000 Asobo

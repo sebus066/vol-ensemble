@@ -1,4 +1,6 @@
 //! Correspondance entre types OACI et avions de Flight Simulator.
+use crate::simconnect::Modele;
+use commun::config::Config;
 
 /// Mots cherchés dans les titres d'avions, et titres connus de MSFS 2020.
 const TYPES: &[(&[&str], &[&str], &[&str])] = &[
@@ -21,36 +23,65 @@ const TYPES: &[(&[&str], &[&str], &[&str])] = &[
     (&["F1", "F2", "F3", "F4", "F5", "RFAL", "EUFI", "MIR", "SU"], &["f/a-18", "f18", "f-18"], &["Extra 330 Asobo"]),
 ];
 
-/// Titres à essayer dans l'ordre : `choix` (modeles.txt, puis avions déjà pilotés), avions
-/// installés du même type, puis proches. `le_mien` existe forcément, il sert de dernier recours.
-pub fn candidats(oaci: &str, choix: &[(String, String)], installes: &[(String, String)], le_mien: &str) -> Vec<String> {
+/// Avions connus : `choix` (type, modèle) décidés ou déjà pilotés, `disque` (type, titre)
+/// lus dans les fichiers, `liste` (titre, livrée) donnée par Flight Simulator 2024.
+pub struct Catalogue<'a> {
+    pub choix: &'a [(String, Modele)],
+    pub disque: &'a [(String, String)],
+    pub liste: &'a [Modele],
+}
+
+/// Modèles à essayer dans l'ordre. `le_mien` existe forcément, il sert de dernier recours.
+pub fn candidats(oaci: &str, c: &Catalogue, le_mien: &Modele) -> Vec<Modele> {
     let oaci = oaci.to_uppercase();
-    let mut liste: Vec<String> = choix
-        .iter()
-        .filter(|(t, titre)| t.eq_ignore_ascii_case(&oaci) && !titre.is_empty())
-        .map(|(_, titre)| titre.clone())
-        .collect();
-    let famille = TYPES.iter().find(|(types, _, _)| types.iter().any(|t| oaci.starts_with(t)));
-    let chercher = |mot: &str| {
-        let titres = installes.iter().map(|(_, t)| t).filter(|t| t.to_lowercase().contains(mot));
-        titres.min_by_key(|t| t.len()).cloned()
+    // Sans livrée, Flight Simulator 2024 peut créer un avion invisible.
+    let completer = |(titre, livree): Modele| match c.liste.iter().find(|(t, l)| *t == titre && !l.is_empty()) {
+        Some((_, l)) if livree.is_empty() => (titre, l.clone()),
+        _ => (titre, livree),
     };
+    let choisis = c.choix.iter().filter(|(t, (titre, _))| t.eq_ignore_ascii_case(&oaci) && !titre.is_empty());
+    let mut modeles: Vec<Modele> = choisis.map(|(_, m)| completer(m.clone())).collect();
+
+    let famille = TYPES.iter().find(|(types, _, _)| types.iter().any(|t| oaci.starts_with(t)));
+    // Les titres les plus courts désignent en général l'avion de base.
+    let chercher = |mot: &str, combien: usize| {
+        let tous = c.liste.iter().map(|(t, _)| t).chain(c.disque.iter().map(|(_, t)| t));
+        let mut v: Vec<&String> = tous.filter(|t| t.to_lowercase().contains(mot)).collect();
+        v.sort_by_key(|t| (t.len(), t.as_str()));
+        v.dedup();
+        v.into_iter().take(combien).cloned().collect::<Vec<_>>()
+    };
+    let mut titres = vec![];
     if !oaci.is_empty() {
-        let mut memes: Vec<&String> = installes.iter().filter(|(t, _)| *t == oaci).map(|(_, titre)| titre).collect();
+        let mut memes: Vec<&String> = c.disque.iter().filter(|(t, _)| *t == oaci).map(|(_, titre)| titre).collect();
         memes.sort_by_key(|t| t.len());
-        liste.extend(memes.into_iter().take(3).cloned());
-        liste.extend(chercher(&oaci.to_lowercase()));
+        titres.extend(memes.into_iter().take(4).cloned());
+        titres.extend(chercher(&oaci.to_lowercase(), 4));
     }
     if let Some((_, mots, connus)) = famille {
-        liste.extend(mots.iter().filter_map(|m| chercher(m)));
-        liste.extend(connus.iter().map(|t| t.to_string()));
+        titres.extend(mots.iter().flat_map(|m| chercher(m, 4)));
+        titres.extend(connus.iter().map(|t| t.to_string()));
     }
-    if !le_mien.is_empty() {
-        liste.push(le_mien.to_string());
+    modeles.extend(titres.into_iter().map(|t| completer((t, String::new()))));
+    if !le_mien.0.is_empty() {
+        modeles.push(le_mien.clone());
     }
     let mut vus = std::collections::HashSet::new();
-    liste.retain(|t| vus.insert(t.clone()));
-    liste
+    modeles.retain(|m| vus.insert(m.clone()));
+    modeles
+}
+
+/// Lignes « C172 = titre », avec la livrée après une tabulation.
+pub fn lire_choix(texte: &str) -> Vec<(String, Modele)> {
+    let decouper = |v: &str| {
+        let (t, l) = v.split_once('\t').unwrap_or((v, ""));
+        (t.trim().to_string(), l.trim().to_string())
+    };
+    Config::analyser(texte).entrees().iter().map(|(k, v)| (k.clone(), decouper(v))).collect()
+}
+
+pub fn ecrire_choix(oaci: &str, (titre, livree): &Modele) -> String {
+    format!("{oaci} = {titre}\t{livree}\n")
 }
 
 /// Type OACI à partir de ATC MODEL, qui vaut « C172 » ou « TT:ATCCOM.AC_MODEL_A20N.0.text ».
@@ -100,17 +131,35 @@ mod tests {
         assert_eq!(type_oaci("", "Truc inconnu"), "");
     }
 
+    fn m(t: &str, l: &str) -> Modele {
+        (t.into(), l.into())
+    }
+
     #[test]
     fn ordre_des_candidats() {
-        let installes = ["Cessna 172 Classic Floats", "Cessna 172 Classic"].map(|t| (String::new(), t.to_string()));
-        let choix = vec![("c172".to_string(), "Mon 172".to_string())];
+        let liste = [m("Cessna 172 Classic Floats", "A"), m("Cessna 172 Classic", ""), m("Cessna 172 Classic", "Bleue")];
+        let choix = lire_choix("c172 = Mon 172\tRouge\nC172 = Cessna 172 Classic\n");
+        let c = Catalogue { choix: &choix, disque: &[], liste: &liste };
         assert_eq!(
-            candidats("C172", &choix, &installes, "DA62 Asobo"),
-            ["Mon 172", "Cessna 172 Classic", "Cessna Skyhawk G1000 Asobo", "DA62 Asobo"]
+            candidats("C172", &c, &m("DA62 Asobo", "")),
+            [
+                m("Mon 172", "Rouge"),
+                m("Cessna 172 Classic", "Bleue"),
+                m("Cessna 172 Classic Floats", "A"),
+                m("Cessna Skyhawk G1000 Asobo", ""),
+                m("DA62 Asobo", "")
+            ]
         );
-        assert_eq!(candidats("ZZZZ", &[], &[], "DA62 Asobo"), ["DA62 Asobo"]);
+        assert_eq!(candidats("ZZZZ", &c, &m("DA62 Asobo", "")), [m("DA62 Asobo", "")]);
         // Le type déclaré suffit, même si le titre ne dit rien.
-        let installes = [("DR40".to_string(), "Avion 7".to_string())];
-        assert_eq!(candidats("DR40", &[], &installes, "Baron")[0], "Avion 7");
+        let disque = [("DR40".to_string(), "Avion 7".to_string())];
+        let c = Catalogue { choix: &[], disque: &disque, liste: &[m("Avion 7", "Club")] };
+        assert_eq!(candidats("DR40", &c, &m("Baron", ""))[0], m("Avion 7", "Club"));
+    }
+
+    #[test]
+    fn choix_relus() {
+        let modele = m("Robin DR400", "Club");
+        assert_eq!(lire_choix(&ecrire_choix("DR40", &modele)), [("DR40".to_string(), modele)]);
     }
 }

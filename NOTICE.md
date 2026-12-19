@@ -118,7 +118,19 @@ xattr -dr com.apple.quarantine Resources/plugins/VolEnsemble
 3. Lancez `vol-ensemble.exe`. La première fois, il demande l'adresse du serveur, la clé et votre indicatif.
 4. Lancez Flight Simulator et commencez un vol. Laissez la fenêtre de Vol ensemble ouverte.
 
-Pour choisir l'avion qui représente un type donné, créez `modeles.txt` à côté du programme, avec le titre exact de l'avion : `C172 = Cessna Skyhawk G1000 Asobo`.
+### Si l'autre avion s'affiche mal
+
+Cliquez dans la fenêtre de Vol ensemble, puis tapez :
+
+| Ce que vous voyez | À taper |
+|---|---|
+| L'avion est invisible, ou ce n'est pas le bon | **Entrée** : le modèle suivant est essayé |
+| L'avion s'enfonce dans le sol | `+++++` puis **Entrée** : il monte de 50 cm |
+| L'avion flotte au-dessus du sol | `-----` puis **Entrée** : il descend de 50 cm |
+
+Chaque signe vaut 10 cm. Les touches agissent sur le pilote le plus proche, et vos choix sont retenus.
+
+Vous pouvez aussi imposer un avion dans un fichier `modeles.txt`, à côté du programme, avec son titre exact : `C172 = Cessna Skyhawk G1000 Asobo`.
 
 ## Premier vol ensemble
 
@@ -140,7 +152,7 @@ Chacun voit l'autre avec un avion installé chez lui : le modèle peut donc êtr
 | « SimConnect.dll est introuvable » | L'étape 2 de la partie Flight Simulator |
 | « En attente d'un vol... » | Commencez un vol, le programme n'envoie rien depuis les menus |
 | Windows affiche un avertissement au lancement | Le programme n'est pas signé. Ne l'utilisez que s'il vient de la page de téléchargement ci-dessus |
-| Dans Flight Simulator, l'autre avion a le mauvais modèle | Chargez une fois un avion de ce type : le programme retient son nom dans `modeles-vus.txt`. Vous pouvez aussi l'imposer dans `modeles.txt` |
-| L'autre pilote est dans la liste mais invisible | Dans X-Plane, cherchez « VolEnsemble » dans `Log.txt`. Dans Flight Simulator, lisez la fenêtre du programme |
+| Dans Flight Simulator, l'autre avion est faux, invisible ou mal posé | La partie « Si l'autre avion s'affiche mal » |
+| Dans X-Plane, l'autre pilote est dans la liste mais invisible | Cherchez « VolEnsemble » dans `Log.txt` |
 
 Pour signaler un problème, ouvrez une [issue](https://github.com/sebus066/vol-ensemble/issues) avec le message affiché. N'y mettez jamais la clé ni votre adresse IP.

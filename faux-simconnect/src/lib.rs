@@ -97,6 +97,7 @@ pub unsafe extern "system" fn SimConnect_GetNextDispatch(_: *mut c_void, p: *mut
             for nom in &s.definitions[def] {
                 match nom.as_str() {
                     "TITLE" => corps.extend(fixe("A320neo Faux")),
+                    "LIVERY NAME" => corps.extend(fixe("Maison")),
                     "ATC MODEL" => corps.extend(fixe("TT:ATCCOM.AC_MODEL_A20N.0.text")),
                     n => corps.extend(valeur(n).to_le_bytes()),
                 }
@@ -165,15 +166,15 @@ pub unsafe extern "system" fn SimConnect_AICreateNonATCAircraft(
 /// Seul « Cessna 172 bis » se crée, pour vérifier le passage au modèle suivant.
 #[no_mangle]
 pub unsafe extern "system" fn SimConnect_AICreateNonATCAircraft_EX1(
-    _: *mut c_void, titre: *const c_char, _: *const c_char, immat: *const c_char, p: Position, requete: u32,
+    _: *mut c_void, titre: *const c_char, livree: *const c_char, immat: *const c_char, p: Position, requete: u32,
 ) -> i32 {
     let titre = t(titre);
     eprintln!(
-        "[sim] créer « {titre} » {} en {:.4} {:.4} {:.0} ft cap {:.0} sol {} vitesse {} ({:.1} {:.1})",
-        t(immat), p.lat, p.lon, p.alt, p.cap, p.au_sol, p.vitesse, p.tangage, p.roulis
+        "[sim] créer « {titre} » livrée « {} » {} en {:.4} {:.4} {:.0} ft cap {:.0} sol {} vitesse {} ({:.1} {:.1})",
+        t(livree), t(immat), p.lat, p.lon, p.alt, p.cap, p.au_sol, p.vitesse, p.tangage, p.roulis
     );
     avec(|s| {
-        let m = if titre == "Cessna 172 bis" {
+        let m = if titre == "Cessna 172 bis" || titre == "Skyhawk 1" {
             let objet = 1000 + requete;
             s.objets.insert(objet, vec![]);
             message(12, &mots(&[requete, objet]))

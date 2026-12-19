@@ -88,6 +88,9 @@ fn c(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap()
 }
 
+/// Titre de l'avion et nom de la livrée (vide si inconnu ou sans objet).
+pub type Modele = (String, String);
+
 impl Bibliotheque {
     pub fn charger() -> Result<Bibliotheque, String> {
         let a_cote = std::env::current_exe()
@@ -181,11 +184,11 @@ impl Liaison<'_> {
         unsafe { (self.b.f.abonner)(self.h, evenement, c(nom).as_ptr()) };
     }
 
-    pub fn creer(&self, titre: &str, immat: &str, p: PositionInitiale, requete: u32, msfs2024: bool) {
-        let (titre, immat) = (c(titre), c(immat));
+    pub fn creer(&self, (titre, livree): &Modele, immat: &str, p: PositionInitiale, requete: u32, msfs2024: bool) {
+        let (titre, livree, immat) = (c(titre), c(livree), c(immat));
         unsafe {
             match self.b.creer_ex1.filter(|_| msfs2024) {
-                Some(f) => f(self.h, titre.as_ptr(), c"".as_ptr(), immat.as_ptr(), p, requete),
+                Some(f) => f(self.h, titre.as_ptr(), livree.as_ptr(), immat.as_ptr(), p, requete),
                 None => (self.b.f.creer)(self.h, titre.as_ptr(), immat.as_ptr(), p, requete),
             }
         };
@@ -240,15 +243,16 @@ impl Message {
         let o = self.0.get(i..(i + 256).min(self.0.len())).unwrap_or(&[]);
         String::from_utf8_lossy(&o[..o.iter().position(|&x| x == 0).unwrap_or(o.len())]).into_owned()
     }
-    /// Titres contenus dans une réponse à `lister`.
-    pub fn titres(&self) -> Vec<String> {
+    /// Titres et livrées contenus dans une réponse à `lister`.
+    pub fn modeles(&self) -> Vec<Modele> {
         const ENTETE: usize = 28;
         let n = self.u32(16) as usize;
         if n == 0 || self.0.len() < ENTETE + 512 * n {
             return vec![];
         }
         let pas = (self.0.len() - ENTETE) / n;
-        (0..n).map(|i| self.texte(ENTETE + i * pas)).filter(|t| !t.is_empty()).collect()
+        let modele = |i| (self.texte(ENTETE + i * pas), self.texte(ENTETE + i * pas + 256));
+        (0..n).map(modele).filter(|(t, _)| !t.is_empty()).collect()
     }
 }
 
