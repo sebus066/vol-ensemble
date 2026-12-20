@@ -128,6 +128,7 @@ const avions = new Map();
 let suivi = null, cadre = false;
 Meteo.demarrer(carte);
 Plan.demarrer(carte);
+Dossier.demarrer();
 ouvrirVolet(volet);
 
 /// Le volet cache une partie de la carte : on cadre dans ce qui reste.

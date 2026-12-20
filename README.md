@@ -22,7 +22,7 @@ Chaque simulateur envoie sa position 20 fois par seconde à un petit serveur, qu
 Le plugin ou le programme affiche alors leurs avions avec un mouvement lissé, le train, les volets et les feux.
 
 - **La carte en direct**, servie par le serveur, montre tous les avions dans un navigateur, avec les cartes VFR et IFR
-  de France et d'Espagne, la météo, les NOTAM et un plan de vol commun. Voir la [notice](NOTICE.md#carte-en-direct).
+  de France et d'Espagne, la météo, les NOTAM, un plan de vol commun et un dossier de vol IFR (route, carburant, masses). Voir la [notice](NOTICE.md#carte-en-direct).
 - **X-Plane** utilise les packs CSL présents dans `Resources/plugins` (fichiers `xsb_aircraft.txt`), sinon ses propres avions statiques.
 - **Flight Simulator** utilise un avion installé du même type ou proche.
 
@@ -46,6 +46,7 @@ conservée dans `/var/lib/vol-ensemble/cle.txt`. Ne pas l'utiliser en même temp
   Les altitudes des petits terrains sont vérifiées avec le relief d'[Open-Meteo](https://open-meteo.com).
   Pour les mettre à jour : `python3 outils/carte-espagne.py dossier`, puis recompiler le serveur.
 - La météo vient de [aviationweather.gov](https://aviationweather.gov) (NOAA, données publiques).
+- Les vents en altitude viennent d'[Open-Meteo](https://open-meteo.com) (CC BY 4.0).
 - Les NOTAM viennent de [SOFIA-Briefing](https://sofia-briefing.aviation-civile.gouv.fr) (DGAC, Licence Ouverte 2.0),
   pour la simulation uniquement.
 - La carte utilise [Leaflet](https://leafletjs.com) (licence BSD, dans `serveur/web/leaflet`).

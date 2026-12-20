@@ -305,10 +305,12 @@ def lire_routes(tout, voisins):
         couches = [s]
         bas, haut = limite(s, couches, "lowerLimit"), limite(s, couches, "upperLimit")
         cap, retour = s.findtext(N + "magneticTrack"), s.findtext(N + "reverseMagneticTrack")
+        # Même notation que le SIA : un X interdit le sens, aller à droite et retour à gauche.
+        sens = "(0-X)" if not cap and retour else "(X-0)" if cap and not retour else "(0=0)"
         if not cap and retour:
             cap = float(retour) + 180
         routes.append([route.findtext(N + "name"), bas, haut, en_pieds(bas), round(float(s.findtext(N + "length") or 0), 1),
-                       str(round(float(cap)) % 360 or 360) if cap else "", "", *noms, trace])
+                       str(round(float(cap)) % 360 or 360) if cap else "", sens, *noms, trace])
     return routes, utiles
 
 

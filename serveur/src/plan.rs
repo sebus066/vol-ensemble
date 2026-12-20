@@ -28,6 +28,18 @@ fn fiche(texte: &str, rev: u64) -> Option<String> {
     (points.len() <= POINTS_MAX).then(|| format!(r#"{{"rev":{rev},"v":{v},"points":[{}]}}"#, points.join(",")))
 }
 
+/// Vérifie les points à envoyer aux simulateurs. Ils doivent tenir dans un seul message.
+pub fn a_envoyer(corps: &[u8]) -> Result<String, &'static str> {
+    let texte = std::str::from_utf8(corps).map_err(|_| "400 Bad Request")?;
+    if texte.len() > commun::protocole::LONG_MAX {
+        return Err("413 Content Too Large");
+    }
+    match commun::fms::lire_plan(texte).as_ref().map(|p| p.points.as_slice()) {
+        Some([d, .., a]) if commun::fms::aerodrome(&d.nom) && commun::fms::aerodrome(&a.nom) => Ok(texte.into()),
+        _ => Err("400 Bad Request"),
+    }
+}
+
 pub fn ecrire(donnees: &Path, corps: &[u8]) -> Result<String, &'static str> {
     let rev = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
     let fiche = std::str::from_utf8(corps).ok().and_then(|t| fiche(t, rev)).ok_or("400 Bad Request")?;
@@ -53,6 +65,10 @@ mod tests {
         assert_eq!(fiche("110", 1).unwrap(), r#"{"rev":1,"v":110,"points":[]}"#);
         for mauvais in ["", "5", "110\nNaN 2 A", "110\n91 2 A", "110\n42 2"] {
             assert!(fiche(mauvais, 1).is_none(), "{mauvais}");
+        }
+        assert!(a_envoyer(b"42 2 LFMP\n43 3 LFMT\nDEPRWY 33\nSID ORBI5R").is_ok());
+        for mauvais in [&b"42 2 LFMP"[..], b"42 2 LFMP\n43 3 Point 1", b"42 2 LFMP\n99 3 LFMT", b"\xff", b""] {
+            assert!(a_envoyer(mauvais).is_err());
         }
         assert!(fiche(&("110".to_string() + &"\n1 1 A".repeat(101)), 1).is_none());
     }

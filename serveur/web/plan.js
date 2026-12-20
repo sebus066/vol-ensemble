@@ -93,14 +93,15 @@ const Plan = (() => {
     $('nombre-points').textContent = points.length || '';
     if (document.activeElement !== $('vitesse')) $('vitesse').value = vitesse;
     let total = 0;
+    const d = Aero.donnees(), voies = d && points.length > 1 ? Route.voies(d, points) : [];
     $('points').replaceChildren(...points.map((p, i) => {
       const li = document.createElement('li');
       if (i) {
         const a = points[i - 1], nm = milles(a, p), branche = document.createElement('p');
         total += nm;
         branche.className = 'branche';
-        branche.innerHTML = '<b></b><span></span><span></span>';
-        [branche.children[0].textContent, branche.children[1].textContent, branche.children[2].textContent] = [Aero.donnees() ? `${cap(a, p)}°` : '…', `${nombre(nm)} NM`, duree(nm / vitesse)];
+        branche.innerHTML = '<b></b><span></span><span></span><span></span>';
+        [branche.children[0].textContent, branche.children[1].textContent, branche.children[2].textContent, branche.children[3].textContent] = [d ? `${cap(a, p)}°` : '…', `${nombre(nm)} NM`, duree(nm / vitesse), voies[i - 1] ?? ''];
         li.append(branche);
       }
       const ligne = document.createElement('div'), nom = document.createElement('button'), x = document.createElement('button');
@@ -123,8 +124,63 @@ const Plan = (() => {
     $('total').hidden = points.length < 2;
     $('total').textContent = `Total : ${nombre(total)} NM, ${duree(total / vitesse)} sans vent`;
     $('outils-plan').hidden = !points.length;
+    // Le texte d'une route n'a d'intérêt qu'en IFR, entre des points publiés.
+    const ifr = d && points.length > 2 && points.every(p => /^[A-Z0-9]{2,5}$/.test(p.nom));
+    $('texte-route').hidden = !ifr;
+    $('texte-route').textContent = ifr ? Route.texte(d, points) : '';
+    $('mcdu').hidden = points.length < 2 || !terrain(points[0]) || !terrain(points.at(-1));
     $('aide-plan').hidden = points.length > 0 || edition;
   }
+  const terrain = p => /^[A-Z]{4}$/.test(p.nom);
+
+  /// Met une route calculée à la place du plan du groupe. Renvoie faux si l'utilisateur renonce.
+  function remplacer(route, kt) {
+    const pareil = route.length === points.length && route.every((p, i) => p.nom === points[i].nom);
+    if (!pareil && points.length && !confirm('Remplacer le plan de vol du groupe ?')) return false;
+    points = route.slice(0, POINTS_MAX).map(({ lat, lng, nom }) => ({ lat, lng, nom }));
+    vitesse = Math.min(900, Math.max(20, Math.round(kt)));
+    changer();
+    voir();
+    return true;
+  }
+
+  // ---- Envoi aux simulateurs ----
+  let envoye = 0;
+  const etatEnvoi = texte => { for (const e of document.querySelectorAll('.etat-envoi')) e.textContent = texte; };
+  /// `choix` : lignes « SID ORBI5R », « DEPRWY 33 »… venues du dossier de vol.
+  async function envoyer(route, choix, bouton) {
+    bouton.disabled = true;
+    try {
+      const corps = [...route.map(p => `${p.lat.toFixed(4)} ${p.lng.toFixed(4)} ${p.nom}`), ...choix].join('\n');
+      const r = await Superposition.modifier('envoi', { method: 'POST', body: corps });
+      if (r) { envoye = r.numero; montrer(r); } else etatEnvoi('Plan non envoyé : le code de la carte est nécessaire.');
+    } catch (e) {
+      etatEnvoi(e.message === '413' ? 'Plan trop long pour être envoyé : retirez des points.' : 'Plan non envoyé : serveur injoignable.');
+    } finally { bouton.disabled = false; }
+  }
+  async function suivreEnvoi() {
+    if (!envoye) return;
+    try { const r = await lire('envoi.json'); if (envoye) montrer(r); } catch { /* l'état du serveur est déjà affiché */ }
+  }
+  function montrer({ numero, simulateurs }) {
+    const listes = document.querySelectorAll('.envois');
+    if (numero !== envoye) {
+      envoye = 0;
+      for (const l of listes) l.replaceChildren();
+      return etatEnvoi(numero ? "Un autre plan vient d'être envoyé par le groupe." : '');
+    }
+    const recu = motif => simulateurs.some(s => motif.test(s.bilan)), aide = [];
+    if (recu(/VE enregistré/)) aide.push('X-Plane : au MCDU, page INIT, tapez le départ et l’arrivée dans FROM/TO, puis choisissez la route.');
+    if (recu(/\.pln enregistré/)) aide.push('MSFS 2024 : sur la tablette de vol (EFB), page Route, choisissez Load from PC, ouvrez le fichier, puis Send to Avionics et Send to ATC.');
+    etatEnvoi(aide.join('\n') || (simulateurs.length ? 'Envoi en cours…' : "Plan prêt. Il partira dès qu'un simulateur sera en vol avec Vol ensemble à jour."));
+    for (const l of listes) l.replaceChildren(...simulateurs.map(s => {
+      const li = document.createElement('li'), nom = document.createElement('b');
+      nom.textContent = s.nom;
+      li.append(nom, ` ${s.bilan || 'Envoi en cours…'}`);
+      return li;
+    }));
+  }
+
   function dessiner() {
     dessin.clearLayers();
     if (points.length > 1) {
@@ -154,6 +210,7 @@ const Plan = (() => {
     Meteo.charger().then(afficher, () => {});
     return preparation ??= Aero.charger().then(d => {
       $('noms').replaceChildren(...d.aerodromes.map(a => new Option(a.nom, a.code)), ...d.points.filter(p => p.genre === 'VFR' || p.freq).map(p => new Option(p.texte || p.genre, p.nom)));
+      if (!$('codes').children.length) $('codes').append(...d.aerodromes.map(a => new Option(a.nom, a.code)));
       afficher();
     }).catch(() => { preparation = null; });
   }
@@ -171,14 +228,40 @@ const Plan = (() => {
     const texte = $('recherche').value.trim().toUpperCase();
     if (!texte) return;
     await preparer();
-    const d = Aero.donnees(), a = d?.aerodromes.find(a => a.code === texte) ?? d?.aerodromes.find(a => a.nom.toUpperCase().includes(texte));
-    // Plusieurs balises portent parfois le même nom : on prend la plus proche du dernier point.
-    const pres = L.latLng(points.at(-1) ?? carte.getCenter());
-    const p = a ? { lat: a.lat, lng: a.lng, nom: a.code } : d?.points.filter(p => p.nom.toUpperCase() === texte).sort((a, b) => pres.distanceTo(a) - pres.distanceTo(b))[0];
+    const d = Aero.donnees(), p = d && trouver(d, texte, points.at(-1), true);
+    if (!p && d && /\s/.test(texte)) return lireRoute(d, texte);
     if (!p) return dire(`« ${$('recherche').value.trim()} » est introuvable.`);
     dire('');
     $('recherche').value = '';
-    inserer(points.length, { lat: p.lat, lng: p.lng, nom: p.nom });
+    inserer(points.length, p);
+    voir();
+  }
+  function trouver(d, texte, dernier, parNom) {
+    const a = d.aerodromes.find(a => a.code === texte) ?? (parNom ? d.aerodromes.find(a => a.nom.toUpperCase().includes(texte)) : null);
+    if (a) return { lat: a.lat, lng: a.lng, nom: a.code };
+    // Plusieurs balises portent parfois le même nom : on prend la plus proche du dernier point.
+    const pres = L.latLng(dernier ?? carte.getCenter());
+    const p = d.points.filter(p => p.nom.toUpperCase() === texte).sort((a, b) => pres.distanceTo(a) - pres.distanceTo(b))[0];
+    return p && { lat: p.lat, lng: p.lng, nom: p.nom };
+  }
+  /// Route collée en entier, par exemple « LFMP KELAM UM731 ETAMO LFMT ».
+  function lireRoute(d, texte) {
+    const mots = texte.split(/\s+/).map(m => m.split('/')[0]).filter(m => m && m !== 'DCT' && !/^[NKM]\d{3,4}[FASM]\d{3,4}$/.test(m)), ajout = [], absents = [];
+    mots.forEach((m, i) => {
+      const dernier = ajout.at(-1) ?? points.at(-1);
+      if (dernier && Route.estVoie(d, m)) {
+        const suite = mots[i + 1] && Route.suivre(d, dernier, m, mots[i + 1]);
+        return suite ? ajout.push(...suite) : absents.push(m);
+      }
+      const p = trouver(d, m, dernier, false);
+      if (!p) absents.push(m); else if (!meme(dernier, p) && dernier?.nom !== p.nom) ajout.push(p);
+    });
+    if (!ajout.length) return dire('Aucun point de cette route n’a été trouvé.');
+    if (points.length + ajout.length > POINTS_MAX) return dire(`Le plan est limité à ${POINTS_MAX} points.`);
+    $('recherche').value = '';
+    points.push(...ajout);
+    changer();
+    dire(absents.length ? `Non trouvés ou hors de portée : ${absents.join(', ')}.` : '');
     voir();
   }
   function voir() {
@@ -190,13 +273,16 @@ const Plan = (() => {
   return {
     enEdition: () => edition,
     ajouter: position => inserer(points.length, accrocher(position)),
-    preparer,
+    preparer, remplacer, envoyer, cap,
+    points: () => points,
     demarrer(c) {
       carte = c;
       dessin = L.layerGroup().addTo(carte);
       carte.on('click', e => { if (edition && !Superposition.choixEnCours()) Plan.ajouter(e.latlng); });
       $('tracer').onclick = () => editer(!edition);
       $('ajout-point').onsubmit = chercher;
+      $('envoyer').onclick = () => envoyer(points, [], $('envoyer'));
+      setInterval(() => { if (!document.hidden) suivreEnvoi(); }, 2000);
       $('vitesse').onchange = () => {
         const v = Math.round(+$('vitesse').value);
         if (v >= 20 && v <= 900) { vitesse = v; changer(); } else $('vitesse').value = vitesse;

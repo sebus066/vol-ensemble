@@ -20,17 +20,24 @@
   <section data-volet="plan">
     <form id="ajout-point"><input id="recherche" list="noms" aria-label="Aérodrome ou point à ajouter" placeholder="LFMP, MP-EA…" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="bouton" type="submit">Ajouter</button></form>
     <datalist id="noms"></datalist>
-    <button id="tracer" class="bouton plein" type="button" aria-pressed="false">Tracer sur la carte</button>
+    <button id="ouvrir-dossier" class="bouton plein" type="button">Préparer un vol IFR</button>
+    <button id="tracer" class="bouton" type="button" aria-pressed="false">Tracer sur la carte</button>
     <p id="aide-plan">Ajoutez des points par leur nom, ou tracez la route sur la carte.</p>
     <p id="aide-trace" hidden>Touchez la carte pour ajouter un point. Tirez un point pour le déplacer, ou un petit rond pour en insérer un.</p>
     <p id="etat-plan" role="status"></p>
     <ol id="points"></ol>
     <p id="total" hidden></p>
+    <p id="texte-route" hidden></p>
     <label id="regle-vitesse">Vitesse de croisière <span><input id="vitesse" type="number" min="20" max="900" step="5" inputmode="numeric"> kt</span></label>
     <div id="outils-plan" hidden>
       <button id="voir-plan" class="bouton" type="button">Voir la route</button>
       <button id="inverser" class="bouton" type="button">Inverser</button>
       <button id="effacer" class="bouton" type="button">Effacer</button>
+    </div>
+    <div id="mcdu" hidden>
+      <button id="envoyer" class="bouton plein" type="button">Envoyer aux simulateurs</button>
+      <p class="etat-envoi" role="status"></p>
+      <ul class="envois"></ul>
     </div>
   </section>
   <section data-volet="couches">
@@ -82,6 +89,44 @@
     </div>
   </div>
 </dialog>
+<dialog id="dossier" aria-labelledby="titre-dossier">
+  <header><h2 id="titre-dossier">Dossier de vol</h2><button id="fermer-dossier" class="croix" type="button" aria-label="Fermer">✕</button></header>
+  <form id="vol">
+    <fieldset><legend>Vol</legend>
+      <label>Départ<input name="depart" list="codes" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="LFMP"></label>
+      <label>Arrivée<input name="arrivee" list="codes" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="LFPO"></label>
+      <label>Dégagement<input name="degagement" list="codes" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="auto"></label>
+      <label>Heure UTC<input name="heure" type="time"></label>
+    </fieldset>
+    <fieldset><legend>Avion</legend>
+      <label class="large">Modèle<select name="avion"></select></label>
+      <label>Passagers<input name="passagers" type="number" min="0" step="1" inputmode="numeric"></label>
+      <label>Fret (kg)<input name="fret" type="number" min="0" step="any" inputmode="numeric"></label>
+      <label>Masse à vide (kg)<input name="vide" type="number" min="0" step="any" inputmode="numeric"></label>
+      <label>Carburant en plus (kg)<input name="supplement" type="number" min="0" step="any" inputmode="numeric"></label>
+      <label>Niveau<input name="niveau" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="auto"></label>
+      <label>Cost index<input name="ci" type="number" min="0" max="200" step="1" inputmode="numeric"></label>
+    </fieldset>
+    <fieldset><legend>Route</legend>
+      <label class="large">Trajet<select name="route"><option value="">Calculé par les voies aériennes</option><option value="plan">Celui du plan de la carte</option></select></label>
+      <label>Piste de départ<select name="pisteDepart"></select></label>
+      <label>SID<select name="sid"></select></label>
+      <label>Piste d'arrivée<select name="pisteArrivee"></select></label>
+      <label>STAR<select name="star"></select></label>
+      <p id="etat-procedures" role="status"></p>
+    </fieldset>
+    <button id="calculer" class="bouton plein" type="submit">Calculer le vol</button>
+    <p id="etat-dossier" role="status"></p>
+  </form>
+  <div id="resultat" hidden></div>
+  <div id="actions" hidden>
+    <button id="envoyer-dossier" class="bouton plein" type="button">Envoyer aux simulateurs</button>
+    <button id="poser-route" class="bouton" type="button">Mettre sur la carte</button>
+    <button id="imprimer" class="bouton" type="button">Imprimer</button>
+    <p class="etat-envoi" role="status"></p>
+    <ul class="envois"></ul>
+  </div>
+</dialog>
 <dialog id="acces" aria-labelledby="titre-acces">
   <form method="dialog">
     <h2 id="titre-acces">Code de la carte</h2>
@@ -96,7 +141,11 @@
 <script src="aero.js"></script>
 <script src="meteo.js"></script>
 <script src="notam.js"></script>
+<script src="route.js"></script>
 <script src="plan.js"></script>
+<script src="avions.js"></script>
+<script src="vol.js"></script>
+<script src="dossier.js"></script>
 <script src="carte.js"></script>
 </body>
 </html>

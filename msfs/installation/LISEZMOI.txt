@@ -29,4 +29,11 @@ Pour imposer un avion, créez un fichier modeles.txt avec une ligne par type,
 en utilisant le titre exact de l'avion dans le simulateur :
    C172 = Cessna Skyhawk G1000 Asobo
 
+Plans de vol : quand le groupe envoie un plan depuis la carte, il est écrit
+dans le dossier « plans », à côté de ce fichier.
+  Flight Simulator 2024 : tablette de vol (EFB), page Route, Load from PC,
+  ouvrez le fichier, puis Send to Avionics et Send to ATC.
+  Flight Simulator 2020 : carte du monde, Load/Save, chargez le fichier, puis
+  choisissez la SID et la STAR dans l'avion.
+
 Les réglages sont dans config.txt. Ne partagez pas la clé publiquement.

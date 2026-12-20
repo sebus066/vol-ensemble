@@ -1,7 +1,7 @@
 //! Connexion au serveur, dans un fil séparé pour ne jamais bloquer le simulateur.
 use crate::{
     crypto::{aleatoire, Coffre},
-    protocole::{Etat, Message},
+    protocole::{Etat, Message, LONG_MAX},
     suivi::Suivi,
 };
 use std::{
@@ -17,6 +17,7 @@ use std::{
 
 const PERIODE: Duration = Duration::from_millis(50);
 const ABSENCE_S: f64 = 8.0;
+const PERIODE_PLAN: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct Partage {
@@ -25,6 +26,18 @@ struct Partage {
     dernier_accuse: Option<f64>,
     latence_ms: f64,
     erreur: Option<String>,
+    plans: Option<Plans>,
+}
+
+/// Réception des plans de vol, pour un simulateur qui sait les charger.
+#[derive(Default)]
+struct Plans {
+    connu: u64,
+    bilan: String,
+    nouveau: Option<String>,
+    /// Aérodromes dont le groupe veut les procédures, puis les réponses à envoyer.
+    terrains: Vec<String>,
+    reponses: Vec<(String, String)>,
 }
 
 pub struct Client {
@@ -81,6 +94,38 @@ impl Client {
         self.partage.lock().unwrap().local = None;
     }
 
+    /// Demande aussi au serveur les plans de vol envoyés par le groupe.
+    pub fn recevoir_plans(&self) {
+        self.partage.lock().unwrap().plans.get_or_insert_default();
+    }
+
+    /// Plan de vol arrivé depuis le dernier appel.
+    pub fn plan(&self) -> Option<String> {
+        self.partage.lock().unwrap().plans.as_mut()?.nouveau.take()
+    }
+
+    /// Aérodrome dont le groupe veut les pistes, SID et STAR.
+    pub fn procedures_voulues(&self) -> Option<String> {
+        self.partage.lock().unwrap().plans.as_mut()?.terrains.pop()
+    }
+
+    pub fn donner_procedures(&self, terrain: &str, texte: String) {
+        if let Some(p) = self.partage.lock().unwrap().plans.as_mut() {
+            p.reponses.push((terrain.into(), texte));
+        }
+    }
+
+    /// Dit au groupe ce que le dernier plan est devenu.
+    pub fn rendre_compte(&self, bilan: &str) {
+        if let Some(p) = self.partage.lock().unwrap().plans.as_mut() {
+            let mut fin = bilan.len().min(LONG_MAX);
+            while !bilan.is_char_boundary(fin) {
+                fin -= 1;
+            }
+            p.bilan = bilan[..fin].to_string();
+        }
+    }
+
     /// Position actuelle estimée de chaque autre pilote.
     pub fn distants(&self) -> Vec<(u64, Etat)> {
         let t = self.debut.elapsed().as_secs_f64();
@@ -135,6 +180,7 @@ fn boucle(
     let mut seq = 0u32;
     let mut tampon = [0u8; 1500];
     let mut prochain = Instant::now();
+    let mut demande_plan = Instant::now();
     // Dernière réponse, ou premier envoi tant que le serveur n'a rien répondu.
     let mut reponse: Option<Instant> = None;
     loop {
@@ -151,8 +197,33 @@ fn boucle(
                 reponse.get_or_insert(maintenant);
                 let t_ms = debut.elapsed().as_millis() as u32;
                 let _ = prise.send(&coffre.fermer(&Message::Etat { session, seq, t_ms, etat }.coder()));
+                if maintenant >= demande_plan {
+                    demande_plan = maintenant + PERIODE_PLAN;
+                    let demande = partage.lock().unwrap().plans.as_ref().map(|p| Message::DemandePlan {
+                        session,
+                        connu: p.connu,
+                        bilan: p.bilan.clone(),
+                    });
+                    if let Some(d) = demande {
+                        let _ = prise.send(&coffre.fermer(&d.coder()));
+                    }
+                }
             } else {
                 reponse = None;
+            }
+            let reponses = partage.lock().unwrap().plans.as_mut().map(|p| std::mem::take(&mut p.reponses));
+            for (terrain, texte) in reponses.unwrap_or_default() {
+                let parties: Vec<&[u8]> = texte.as_bytes().chunks(LONG_MAX - 100).collect();
+                for (i, p) in parties.iter().enumerate().take(255) {
+                    let m = Message::Procedures {
+                        session,
+                        terrain: terrain.clone(),
+                        partie: i as u8,
+                        total: parties.len() as u8,
+                        texte: String::from_utf8_lossy(p).into(),
+                    };
+                    let _ = prise.send(&coffre.fermer(&m.coder()));
+                }
             }
         }
         // Sans réponse, on recommence tout : l'adresse du serveur a pu changer.
@@ -191,6 +262,17 @@ fn boucle(
                 p.dernier_accuse = Some(t);
                 reponse = Some(Instant::now());
                 p.erreur = None;
+            }
+            Message::Plan { session: s, numero, points } if s == session => {
+                if let Some(plans) = p.plans.as_mut().filter(|p| p.connu != numero) {
+                    (plans.connu, plans.nouveau) = (numero, Some(points));
+                    plans.bilan.clear();
+                }
+            }
+            Message::DemandeProcedures { session: s, terrain } if s == session => {
+                if let Some(plans) = p.plans.as_mut().filter(|p| p.terrains.len() < 4 && !p.terrains.contains(&terrain)) {
+                    plans.terrains.push(terrain);
+                }
             }
             _ => {}
         }

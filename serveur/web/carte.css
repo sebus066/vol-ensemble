@@ -70,14 +70,21 @@ button:focus-visible { outline: 3px solid #7c83e0; outline-offset: -3px; }
 #points { list-style: none; margin: 8px 0 0; padding: 0; }
 #points div { display: flex; align-items: center; }
 #points button { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
-.branche { display: grid; grid-template-columns: 60px 1fr 1fr; margin: 0 0 0 6px; padding: 5px 0 5px 14px; border-left: 3px solid #c800a1; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--doux); }
+.branche { display: grid; grid-template-columns: 52px 1fr 1fr auto; margin: 0 0 0 6px; padding: 5px 0 5px 14px; border-left: 3px solid #c800a1; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--doux); }
 .branche b { color: var(--encre); font-weight: 600; }
+.etat-envoi:empty, #etat-dossier:empty, #etat-procedures:empty { display: none; }
+#texte-route { margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+#mcdu { margin-top: 12px; }
+#envoyer { width: 100%; padding: 11px; }
+.etat-envoi { margin: 8px 0 0; font-size: 13.5px; white-space: pre-line; }
+.envois { list-style: none; margin: 0; padding: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.envois li { margin-top: 6px; }
 .temps { margin: 0 0 4px; font-size: 13px; color: var(--doux); }
 #total { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--trait); font-weight: 600; font-variant-numeric: tabular-nums; }
 #ajout-point { display: flex; gap: 8px; margin-top: 4px; }
 #volet input:is(:not([type]), [type="number"]) { min-width: 0; padding: 9px 10px; border: 1px solid #a3adb8; border-radius: 8px; background: #fff; font: inherit; color: inherit; }
 #recherche { flex: 1; }
-#tracer { width: 100%; margin-top: 8px; padding: 11px; }
+#tracer, #ouvrir-dossier { width: 100%; margin-top: 8px; padding: 11px; }
 #tracer[aria-pressed="true"] { background: var(--encre); border-color: var(--encre); color: #fff; }
 #aide-plan, #aide-trace, #etat-plan, #etat-meteo { margin: 10px 0 0; font-size: 13.5px; color: var(--doux); }
 #etat-plan:empty, #etat-meteo:empty { display: none; }
@@ -114,8 +121,42 @@ button:focus-visible { outline: 3px solid #7c83e0; outline-offset: -3px; }
 #acces input { width: 100%; padding: 10px; border: 1px solid #b9bccd; border-radius: 8px; font: 17px ui-monospace, Menlo, monospace; }
 #acces form > div { display: flex; justify-content: flex-end; gap: 8px; }
 #erreur-code { min-height: 1.4em; color: #b3261e; }
-#acces::backdrop, #atelier::backdrop { background: rgb(20 22 50 / .45); }
-#atelier header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--trait); }
+#acces::backdrop, #atelier::backdrop, #dossier::backdrop { background: rgb(20 22 50 / .45); }
+#dossier { width: min(980px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 12px; color: var(--encre); box-shadow: 0 12px 48px rgb(20 22 50 / .4); }
+#dossier h2 { margin: 0; font-size: 18px; }
+#dossier h3 { margin: 0 0 8px; font-size: 15px; }
+#vol { padding: 4px 18px 16px; border-bottom: 1px solid var(--trait); }
+#vol fieldset { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+#vol legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
+#vol label { display: grid; gap: 4px; align-content: end; min-width: 0; font-size: 13px; color: var(--doux); }
+#vol .large { grid-column: span 2; }
+#vol input, #vol select { width: 100%; min-width: 0; height: 40px; padding: 8px 10px; border: 1px solid #a3adb8; border-radius: 8px; background: #fff; font: inherit; font-size: 15px; color: var(--encre); }
+#etat-procedures { grid-column: 1 / -1; margin: 0; font-size: 13.5px; color: var(--doux); }
+#calculer { margin-top: 14px; padding: 11px 20px; }
+#etat-dossier { margin: 10px 0 0; font-size: 13.5px; }
+#etat-dossier.panne { color: #b3261e; }
+#resultat { padding: 16px 18px 4px; }
+#resultat section { margin-bottom: 20px; }
+#resultat .resume { margin: 0; font-size: 20px; font-weight: 600; }
+#resultat .detail { margin: 2px 0 0; color: var(--doux); }
+#resultat .avis { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: #fdecea; color: #8c1d18; }
+#resultat .colonnes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+#resultat table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+#resultat th { padding: 5px 8px 5px 0; font-weight: 400; text-align: left; color: var(--doux); }
+#resultat tr:not(:only-child) > th ~ th, #resultat td + th { text-align: right; padding: 5px 0 5px 8px; }
+#resultat td { padding: 5px 0 5px 8px; text-align: right; white-space: nowrap; }
+#resultat tr { border-top: 1px solid var(--trait); }
+#resultat tr.fort :is(th, td) { font-weight: 600; color: var(--encre); }
+#resultat td.trop { color: #b3261e; font-weight: 600; }
+#resultat .route { margin: 0; font: 14px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
+#resultat .large { overflow-x: auto; }
+#resultat .journal :is(th, td):first-child { text-align: left; }
+#resultat .journal thead th { text-align: right; white-space: nowrap; padding: 5px 0 5px 8px; }
+#resultat .journal tbody th { color: var(--encre); font-weight: 600; }
+#resultat .meteo { margin: 0 0 8px; font-size: 13.5px; white-space: pre-line; overflow-wrap: anywhere; }
+#resultat .source { font-size: 12.5px; color: var(--doux); }
+#actions { position: sticky; bottom: 0; padding: 12px 18px; border-top: 1px solid var(--trait); background: #fff; }
+#atelier header, #dossier header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--trait); }
 #atelier h2 { margin: 0; font-size: 18px; color: var(--encre); }
 #etape-fichier, #etape-page, #etape-calage { padding: 16px 18px; }
 #atelier p { margin: 10px 0; }
@@ -157,8 +198,18 @@ button:focus-visible { outline: 3px solid #7c83e0; outline-offset: -3px; }
   #volet { left: 14px; right: auto; bottom: calc(var(--bandeau) + 14px); width: 340px; max-height: calc(100% - var(--bandeau) - 28px); border-radius: 14px; }
 }
 @media (max-width: 640px) {
+  #vol fieldset { grid-template-columns: 1fr 1fr; }
+  #resultat .colonnes { grid-template-columns: 1fr; }
+  #actions { position: static; }
   #reperes { grid-template-columns: 1fr; gap: 6px; }
   #vue { height: 44vh; }
   #outils { flex-wrap: wrap; }
   #consigne { width: calc(100% - 24px); left: 12px; transform: none; }
+}
+@media print {
+  body > :not(#dossier) { display: none !important; }
+  html, body { height: auto; background: #fff; }
+  #dossier { position: static; width: 100%; max-height: none; box-shadow: none; overflow: visible; }
+  #vol, #actions, #fermer-dossier { display: none !important; }
+  #resultat section, #resultat tr { break-inside: avoid; }
 }

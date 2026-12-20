@@ -27,6 +27,10 @@ const Meteo = (() => {
   }
   /// Le bout de piste le plus face au vent. Les pistes et le vent des METAR sont donnés par rapport au nord vrai.
   function piste(m, terrain) {
+    const p = face(m, terrain);
+    return p && `Piste face au vent : ${p.nom} (${Math.round(p.face)} kt de face, ${Math.round(p.travers)} kt de travers)`;
+  }
+  function face(m, terrain) {
     if (!terrain || !m.wspd || typeof m.wdir !== 'number') return null;
     let mieux = null;
     for (const [nom, , , la1, lo1, la2, lo2] of terrain.pistes) {
@@ -37,7 +41,7 @@ const Meteo = (() => {
         if (!mieux || face > mieux.face + .5) mieux = { nom: bouts[i], face, travers: Math.abs(m.wspd * Math.sin(ecart)) };
       }
     }
-    return mieux && `Piste face au vent : ${mieux.nom} (${Math.round(mieux.face)} kt de face, ${Math.round(mieux.travers)} kt de travers)`;
+    return mieux;
   }
   function age(m) {
     const min = Math.max(0, Math.round(Date.now() / 60000 - m.obsTime / 60));
@@ -107,6 +111,8 @@ const Meteo = (() => {
   }
   return {
     charger, lire,
+    /// Direction et force du vent au sol, si elles sont connues.
+    vent(code) { const m = stations.get(code)?.m; return m?.wspd && typeof m.wdir === 'number' ? { de: m.wdir, kt: m.wspd } : null; },
     resume(code) { const m = stations.get(code)?.m; return m && `${vent(m)}${m.altim != null ? `, QNH ${Math.round(m.altim)}` : ''}`; },
     demarrer(c) {
       carte = c;

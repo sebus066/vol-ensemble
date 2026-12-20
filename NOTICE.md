@@ -191,6 +191,38 @@ Le plan est commun : tout le groupe voit la même route, quelques secondes aprè
 
 Chaque branche donne le cap magnétique, la distance et le temps, sans tenir compte du vent. Pour modifier le plan, il faut le code de la carte, expliqué ci-dessous.
 
+### Préparer un vol IFR et l'envoyer aux simulateurs
+
+Le dossier de vol calcule la route, le carburant et les masses, puis envoie le plan à X-Plane et à Flight Simulator.
+
+1. Dans **Plan**, cliquez sur **Préparer un vol IFR**.
+2. Tapez le départ et l'arrivée, en France ou en Espagne. Choisissez l'avion, les passagers et le fret.
+3. Cliquez sur **Calculer le vol**. Les champs laissés sur `auto` sont remplis pour vous : niveau, dégagement, pistes selon le vent, SID et STAR.
+4. Changez ce que vous voulez, par exemple la SID : le vol est recalculé aussitôt.
+5. Cliquez sur **Envoyer aux simulateurs**, puis lisez la réponse de chacun. Elle signale les points inconnus et les procédures refusées.
+6. **Mettre sur la carte** partage la route avec le groupe. **Imprimer** donne le dossier sur papier ou en PDF.
+
+La route suit les voies aériennes dans le sens autorisé, et passe en direct (DCT) là où elles manquent. Pour voler une route à vous, collez-la dans le champ du haut de **Plan**, par exemple `LEMD NANDO T257 LASPO M871 EDULI LEPA`, puis choisissez **Celui du plan de la carte** dans **Trajet**.
+
+**Les SID et STAR** viennent du simulateur d'un pilote connecté et en vol, avec Vol ensemble 0.6.0 ou plus récent. Sans lui, le vol est calculé sans procédures. Les noms des pistes, des procédures et de leurs points passent par votre serveur, qui les garde une heure en mémoire et ne les donne qu'avec le code de la carte. Le reste des données de navigation ne sort pas du simulateur.
+
+**Le carburant et les masses** sont des estimations pour la simulation, jamais pour un vrai vol. Corrigez la masse à vide d'après votre simulateur : elle est retenue pour chaque type d'avion dans votre navigateur. Les vents en altitude viennent d'[Open-Meteo](https://open-meteo.com) (CC BY 4.0).
+
+#### Charger le plan dans X-Plane
+
+Dans l'Airbus ToLiss, page **INIT** du MCDU, tapez le départ et l'arrivée dans **FROM/TO**, par exemple `LFMP/LFPO`, puis choisissez la route. Le dossier donne aussi les valeurs à taper : `COST INDEX`, `CRZ FL`, `ZFW` et `BLOCK`.
+
+Le plugin écrit le plan dans `Output/FMS plans`, sous un nom qui finit par `VE`, par exemple `LFMPLFPOVE.fms`. Vos autres plans ne sont pas modifiés.
+
+#### Charger le plan dans Flight Simulator
+
+Vol ensemble écrit un fichier comme `LFMP-LFPO.pln` dans le dossier `plans`, à côté de `vol-ensemble.exe`.
+
+- **Flight Simulator 2024** : sur la tablette de vol (EFB), page **Route**, choisissez **Load from PC** et ouvrez le fichier. Cliquez ensuite sur **Send to Avionics** et **Send to ATC**.
+- **Flight Simulator 2020** : sur la carte du monde, ouvrez **Load/Save**, puis chargez le fichier. Les SID et STAR restent à choisir dans l'avion.
+
+Certains avions payants, comme ceux de PMDG ou de Fenix, ont leur propre système de plans et peuvent ignorer ce fichier.
+
 ### Poser une carte d'aéroport
 
 Une carte d'atterrissage à vue (VAC), ou toute autre carte en PDF ou en image, peut être posée sur la carte en direct.
@@ -231,6 +263,7 @@ Ne redirigez pas le port 24512 en TCP dans la box : seul l'UDP est nécessaire p
 | Le plugin n'apparaît pas dans X-Plane sur Mac | La commande à la fin de la partie X-Plane |
 | « Météo indisponible » sur la carte | Le serveur a accès à Internet, et `curl` ou `wget` est installé (déjà présent avec Docker) |
 | « NOTAM indisponibles » sur la carte | Le serveur a accès à Internet et `curl` est installé (déjà présent avec Docker). Le site officiel est parfois en panne : réessayez plus tard |
+| « SID et STAR inconnues » dans le dossier de vol | Un simulateur connecté est en vol, et pas dans les menus, avec Vol ensemble 0.6.0 ou plus récent |
 | La carte en direct ne s'ouvre pas | L'adresse commence par `http://`, et `docker logs vol-ensemble` affiche « Carte en direct » |
 | « SimConnect.dll est introuvable » | L'étape 2 de la partie Flight Simulator |
 | « En attente d'un vol... » | Commencez un vol, le programme n'envoie rien depuis les menus |

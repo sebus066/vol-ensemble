@@ -1,8 +1,10 @@
 //! Avion de test : se place en patrouille près du premier pilote connecté.
-//! Usage : faux-avion <serveur> <fichier de clé> [type] [mètres à droite] [mètres devant] [indicatif] [lat,lon]
+//! Usage : faux-avion <serveur> <fichier de clé> [type] [mètres à droite] [mètres devant] [indicatif] [lat,lon] [dossier]
+//! Un dossier X-Plane en plus, et il y enregistre les plans de vol reçus.
 //! Avec une position, il tourne en rond autour d'elle au lieu de suivre quelqu'un.
 use commun::{
     client::Client,
+    fms,
     protocole::{feux, Etat},
     suivi::{decalage_m, deplacer},
 };
@@ -30,6 +32,10 @@ fn main() {
         let (lat, lon) = a.split_once(',')?;
         Some((lat.parse::<f64>().ok()?, lon.parse::<f64>().ok()?))
     });
+    let xplane = args.get(7).map(std::path::PathBuf::from);
+    if xplane.is_some() {
+        client.recevoir_plans();
+    }
     let debut = Instant::now();
     let mut affichage = Instant::now();
     loop {
@@ -65,6 +71,15 @@ fn main() {
             }
         }
         client.publier(etat.clone());
+        if let (Some(x), Some(terrain)) = (&xplane, client.procedures_voulues()) {
+            client.donner_procedures(&terrain, fms::terrain(x, &terrain).texte());
+        }
+        if let (Some(x), Some(points)) = (&xplane, client.plan()) {
+            let debut = Instant::now();
+            let bilan = fms::enregistrer(x, &fms::lire_plan(&points).unwrap_or_default()).unwrap_or_else(|e| e);
+            println!("{bilan} ({} ms)", debut.elapsed().as_millis());
+            client.rendre_compte(&bilan);
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
 }

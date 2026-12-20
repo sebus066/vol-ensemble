@@ -23,6 +23,7 @@ struct Sim {
     objets: HashMap<u32, Vec<f64>>,
     image: Option<Instant>,
     trace: Option<Instant>,
+    lieux: HashMap<u32, Vec<String>>,
 }
 
 static SIM: Mutex<Option<Sim>> = Mutex::new(None);
@@ -194,6 +195,70 @@ pub extern "system" fn SimConnect_EnumerateSimObjectsAndLiveries(_: *mut c_void,
             corps.extend(fixe("Livrée"));
         }
         s.file.push_back(message(38, &corps));
+    });
+    0
+}
+#[no_mangle]
+pub unsafe extern "system" fn SimConnect_AddToFacilityDefinition(_: *mut c_void, def: u32, champ: *const c_char) -> i32 {
+    avec(|s| s.lieux.entry(def).or_default().push(t(champ)));
+    0
+}
+fn court(s: &str) -> Vec<u8> {
+    let mut v = fixe(s);
+    v.truncate(8);
+    v
+}
+/// Un aérodrome inventé à une SID et une STAR, un point unique, un homonyme, et le reste est inconnu.
+#[no_mangle]
+pub unsafe extern "system" fn SimConnect_RequestFacilityData(
+    _: *mut c_void, def: u32, requete: u32, nom: *const c_char, _: *const c_char,
+) -> i32 {
+    let nom = t(nom);
+    avec(|s| {
+        let entree = s.lieux[&def][0].clone();
+        let ouverts = s.lieux[&def].iter().filter(|c| c.starts_with("OPEN ")).count();
+        assert_eq!(ouverts, s.lieux[&def].iter().filter(|c| c.starts_with("CLOSE ")).count());
+        let lieu = |numero: u32, parent: u32, genre: u32, donnees: Vec<u8>| {
+            message(28, &[mots(&[requete, numero, parent, genre, 0, 0, 1]), donnees].concat())
+        };
+        let point = |lat: f64, lon: f64, genre: u32| {
+            vec![lieu(1, 0, 21, [lat.to_le_bytes().to_vec(), lon.to_le_bytes().to_vec(), mots(&[genre]), court("LF")].concat())]
+        };
+        let mut v = match (entree.as_str(), nom.as_str()) {
+            ("OPEN AIRPORT", _) => vec![
+                lieu(1, 0, 0, 44.0f64.to_le_bytes().to_vec()),
+                lieu(2, 1, 1, mots(&[15, 0, 33, 0])),
+                lieu(3, 1, 10, court("ORBI5R")),
+                lieu(4, 3, 7, court("MP400")),
+                lieu(5, 3, 7, court("ORBIL")),
+                lieu(6, 3, 12, mots(&[33, 0])),
+                lieu(7, 6, 7, court("MP400")),
+                lieu(8, 1, 11, court("AMB9E")),
+                lieu(9, 8, 7, court("AMB")),
+                lieu(10, 8, 7, court("ODRAN")),
+                lieu(11, 8, 12, mots(&[33, 0])),
+                lieu(12, 8, 13, court("AMB")),
+            ],
+            ("OPEN WAYPOINT", "ORBIL") => point(42.9833, 2.4, 1),
+            ("OPEN WAYPOINT", "AMB") => {
+                // Deux homonymes : un lointain et le bon.
+                let un = |lat: f64, lon: f64| {
+                    let mut o = b"VAMB\0\0\0\0\0\0LF\0\0\0\0\0\0".to_vec();
+                    for x in [lat, lon, 0.0] {
+                        o.extend(x.to_le_bytes());
+                    }
+                    o
+                };
+                s.file.push_back(message(30, &[mots(&[requete, 2, 0, 1]), un(10.0, 10.0), un(47.4289, 1.0644)].concat()));
+                return;
+            }
+            _ => {
+                s.file.push_back(message(1, &mots(&[31, s.envoi, 0])));
+                return;
+            }
+        };
+        v.push(message(29, &mots(&[requete])));
+        s.file.extend(v);
     });
     0
 }

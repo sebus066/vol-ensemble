@@ -44,7 +44,19 @@ pub enum Message {
     Depart { session: u64, seq: u32 },
     /// Réponse du serveur à chaque état reçu.
     Accuse { session: u64, t_ms: u32, pilotes: u8 },
+    /// Un simulateur qui sait charger un plan de vol. `connu` est le dernier reçu, `bilan` ce qu'il en a fait.
+    /// Les versions d'avant la 0.5.0 ignorent ce message et le suivant.
+    DemandePlan { session: u64, connu: u64, bilan: String },
+    /// Plan envoyé par le groupe : « lat lon nom » sur chaque ligne.
+    Plan { session: u64, numero: u64, points: String },
+    /// Le serveur demande les pistes, SID et STAR d'un aérodrome, connues du simulateur seul (depuis la 0.6.0).
+    DemandeProcedures { session: u64, terrain: String },
+    /// Réponse en plusieurs parties, car elle dépasse souvent un paquet.
+    Procedures { session: u64, terrain: String, partie: u8, total: u8, texte: String },
 }
+
+/// Taille d'un plan ou d'un bilan, pour que le message tienne dans un seul paquet.
+pub const LONG_MAX: usize = 1150;
 
 const TEXTE: usize = 8;
 
@@ -83,6 +95,11 @@ impl Lecteur<'_> {
         let octets = self.prendre::<TEXTE>()?;
         Some(octets.iter().filter(|c| c.is_ascii_graphic()).map(|&c| c as char).collect())
     }
+    /// Tout ce qui reste.
+    fn long(&mut self) -> Option<String> {
+        let octets = std::mem::take(&mut self.0);
+        (octets.len() <= LONG_MAX).then(|| String::from_utf8(octets.to_vec()).ok())?
+    }
 }
 
 impl Message {
@@ -118,6 +135,30 @@ impl Message {
                 s.extend(session.to_le_bytes());
                 s.extend(t_ms.to_le_bytes());
                 s.push(*pilotes);
+            }
+            Message::DemandePlan { session, connu, bilan } => {
+                s.push(4);
+                s.extend(session.to_le_bytes());
+                s.extend(connu.to_le_bytes());
+                s.extend(bilan.as_bytes());
+            }
+            Message::Plan { session, numero, points } => {
+                s.push(5);
+                s.extend(session.to_le_bytes());
+                s.extend(numero.to_le_bytes());
+                s.extend(points.as_bytes());
+            }
+            Message::DemandeProcedures { session, terrain } => {
+                s.push(6);
+                s.extend(session.to_le_bytes());
+                s.extend(texte(terrain));
+            }
+            Message::Procedures { session, terrain, partie, total, texte: t } => {
+                s.push(7);
+                s.extend(session.to_le_bytes());
+                s.extend(texte(terrain));
+                s.extend([*partie, *total]);
+                s.extend(t.as_bytes());
             }
         }
         s
@@ -156,6 +197,16 @@ impl Message {
             },
             2 => Message::Depart { session: l.u64()?, seq: l.u32()? },
             3 => Message::Accuse { session: l.u64()?, t_ms: l.u32()?, pilotes: l.u8()? },
+            4 => Message::DemandePlan { session: l.u64()?, connu: l.u64()?, bilan: l.long()? },
+            5 => Message::Plan { session: l.u64()?, numero: l.u64()?, points: l.long()? },
+            6 => Message::DemandeProcedures { session: l.u64()?, terrain: l.texte()? },
+            7 => Message::Procedures {
+                session: l.u64()?,
+                terrain: l.texte()?,
+                partie: l.u8()?,
+                total: l.u8()?,
+                texte: l.long()?,
+            },
             _ => return None,
         };
         l.0.is_empty().then_some(message)
@@ -192,6 +243,10 @@ mod tests {
             exemple(),
             Message::Depart { session: 1, seq: 2 },
             Message::Accuse { session: 1, t_ms: 2, pilotes: 2 },
+            Message::DemandePlan { session: 1, connu: 2, bilan: "Enregistré".into() },
+            Message::Plan { session: 1, numero: 3, points: "42.7 2.8 LFMP".into() },
+            Message::DemandeProcedures { session: 1, terrain: "LFMP".into() },
+            Message::Procedures { session: 1, terrain: "LFMP".into(), partie: 0, total: 2, texte: "P 15,33\n".into() },
         ] {
             assert_eq!(Message::decoder(&m.coder()), Some(m));
         }
@@ -203,6 +258,8 @@ mod tests {
         for n in 0..bon.len() {
             assert!(Message::decoder(&bon[..n]).is_none());
         }
+        let long = Message::Plan { session: 1, numero: 1, points: "A".repeat(LONG_MAX + 1) };
+        assert!(Message::decoder(&long.coder()).is_none());
         let mut nan = bon.clone();
         nan[34..42].copy_from_slice(&f64::NAN.to_le_bytes()); // latitude
         assert!(Message::decoder(&nan).is_none());

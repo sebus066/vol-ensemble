@@ -23,6 +23,9 @@ pub mod recu {
     pub const EVENEMENT: u32 = 4;
     pub const DONNEES: u32 = 8;
     pub const OBJET_CREE: u32 = 12;
+    pub const LIEU: u32 = 28;
+    pub const LIEU_FIN: u32 = 29;
+    pub const LIEUX: u32 = 30;
 }
 
 /// SIMCONNECT_DATA_INITPOSITION : degrés, pieds, nœuds.
@@ -75,6 +78,8 @@ fonctions! {
 type CreerEx1 = unsafe extern "system" fn(
     Poignee, *const c_char, *const c_char, *const c_char, PositionInitiale, u32,
 ) -> Hresult;
+type DefinirLieu = unsafe extern "system" fn(Poignee, u32, *const c_char) -> Hresult;
+type DemanderLieu = unsafe extern "system" fn(Poignee, u32, u32, *const c_char, *const c_char) -> Hresult;
 type Lister = unsafe extern "system" fn(Poignee, u32, u32) -> Hresult;
 
 pub struct Bibliotheque {
@@ -82,6 +87,9 @@ pub struct Bibliotheque {
     /// Fonctions propres à MSFS 2024.
     creer_ex1: Option<CreerEx1>,
     lister: Option<Lister>,
+    /// Absentes des premières versions de SimConnect.
+    definir_lieu: Option<DefinirLieu>,
+    demander_lieu: Option<DemanderLieu>,
 }
 
 fn c(s: &str) -> CString {
@@ -118,6 +126,10 @@ impl Bibliotheque {
                     .map(|p| std::mem::transmute::<*mut c_void, CreerEx1>(p)),
                 lister: facultatif("SimConnect_EnumerateSimObjectsAndLiveries")
                     .map(|p| std::mem::transmute::<*mut c_void, Lister>(p)),
+                definir_lieu: facultatif("SimConnect_AddToFacilityDefinition")
+                    .map(|p| std::mem::transmute::<*mut c_void, DefinirLieu>(p)),
+                demander_lieu: facultatif("SimConnect_RequestFacilityData")
+                    .map(|p| std::mem::transmute::<*mut c_void, DemanderLieu>(p)),
             })
         }
     }
@@ -202,6 +214,17 @@ impl Liaison<'_> {
         }
     }
 
+    /// Champ à recevoir pour un aérodrome ou un point. Faux si SimConnect ne sait pas le faire.
+    pub fn definir_lieu(&self, def: u32, champ: &str) -> bool {
+        self.b.definir_lieu.is_some_and(|f| unsafe { f(self.h, def, c(champ).as_ptr()) } >= 0)
+    }
+
+    pub fn demander_lieu(&self, def: u32, requete: u32, nom: &str) {
+        if let Some(f) = self.b.demander_lieu {
+            unsafe { f(self.h, def, requete, c(nom).as_ptr(), c"".as_ptr()) };
+        }
+    }
+
     pub fn liberer(&self, objet: u32, requete: u32) {
         unsafe { (self.b.f.liberer)(self.h, objet, requete) };
     }
@@ -223,6 +246,14 @@ impl Message {
     /// Entier 32 bits à la position `i` (en octets), 0 s'il dépasse.
     pub fn u32(&self, i: usize) -> u32 {
         self.0.get(i..i + 4).map_or(0, |o| u32::from_le_bytes(o.try_into().unwrap()))
+    }
+    pub fn f64(&self, i: usize) -> f64 {
+        self.0.get(i..i + 8).map_or(0.0, |o| f64::from_le_bytes(o.try_into().unwrap()))
+    }
+    /// Texte de 8 caractères au plus.
+    pub fn court(&self, i: usize) -> String {
+        let o = self.0.get(i..(i + 8).min(self.0.len())).unwrap_or(&[]);
+        String::from_utf8_lossy(&o[..o.iter().position(|&x| x == 0).unwrap_or(o.len())]).trim().into()
     }
     pub fn genre(&self) -> u32 {
         self.u32(8)

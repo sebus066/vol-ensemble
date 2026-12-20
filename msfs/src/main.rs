@@ -1,11 +1,13 @@
 //! Programme à lancer à côté de Flight Simulator 2020 ou 2024.
 mod installes;
 mod modeles;
+mod plan;
 mod simconnect;
 
 use commun::{
     client::{Client, Liaison as Reseau},
     config::Config,
+    fms,
     protocole::{feux, Etat},
     suivi::decalage_m,
 };
@@ -174,6 +176,9 @@ struct Session<'a> {
     requete: u32,
     moi: Option<Etat>,
     image: Instant,
+    /// Plan ou procédures demandés par le groupe, un à la fois.
+    travail: Option<plan::Travail>,
+    requete_plan: u32,
 }
 
 impl Session<'_> {
@@ -202,6 +207,9 @@ impl Session<'_> {
         for (id, nom) in EV_FIGER.iter().chain(&EV_COMMANDES) {
             self.sim.nommer(*id, nom);
         }
+        if plan::definir(&self.sim) {
+            self.client.recevoir_plans();
+        }
         self.sim.abonner(EV_PAUSE, "Pause");
         self.sim.demander(REQ_MOI, DEF_MOI, MOI, IMAGE);
         self.sim.demander(REQ_TITRE, DEF_TITRE, MOI, SECONDE);
@@ -209,6 +217,13 @@ impl Session<'_> {
 
     /// Renvoie faux quand le simulateur se ferme.
     fn recevoir(&mut self, m: Message) -> bool {
+        let m = match &mut self.travail {
+            Some(t) => match t.recevoir(m) {
+                Some(m) => m,
+                None => return true,
+            },
+            None => m,
+        };
         match m.genre() {
             recu::FIN => return false,
             recu::OUVERT => {
@@ -259,6 +274,32 @@ impl Session<'_> {
             _ => {}
         }
         true
+    }
+
+    /// Avance les demandes du groupe : procédures d'un aérodrome ou plan de vol à enregistrer.
+    fn suivre_plans(&mut self) {
+        if let Some(t) = self.travail.take_if(|t| t.pret()) {
+            match t.finir() {
+                plan::Fini::Procedures(terrain, texte) => self.client.donner_procedures(&terrain, texte),
+                plan::Fini::Plan(plan, aerodromes, lieux) => {
+                    let bilan = plan::enregistrer(self.dossier, &plan, &aerodromes, &lieux, self.msfs2024);
+                    let bilan = bilan.unwrap_or_else(|e| e);
+                    println!("Plan de vol reçu. {bilan}");
+                    if self.msfs2024 {
+                        println!("  Pour le charger : tablette de vol (EFB), Route, Load from PC, puis Send to Avionics et Send to ATC.");
+                    }
+                    self.client.rendre_compte(&bilan);
+                }
+            }
+        }
+        if self.travail.is_none() {
+            let (sim, requete) = (&self.sim, &mut self.requete_plan);
+            if let Some(points) = self.client.plan() {
+                self.travail = Some(plan::Travail::plan(sim, requete, fms::lire_plan(&points).unwrap_or_default()));
+            } else if let Some(terrain) = self.client.procedures_voulues().filter(|t| fms::aerodrome(t)) {
+                self.travail = Some(plan::Travail::procedures(sim, requete, &terrain));
+            }
+        }
     }
 
     /// Retient l'avion piloté ici : c'est le plus sûr pour l'afficher plus tard.
@@ -490,6 +531,7 @@ impl Session<'_> {
                     return;
                 }
             }
+            self.suivre_plans();
             while let Ok(ligne) = self.entree.try_recv() {
                 self.commande(&ligne);
             }
@@ -581,6 +623,8 @@ fn lancer() -> Result<(), String> {
                 requete: REQ_OBJETS,
                 moi: None,
                 image: Instant::now(),
+                travail: None,
+                requete_plan: 0,
             }
             .boucle();
             client.suspendre();

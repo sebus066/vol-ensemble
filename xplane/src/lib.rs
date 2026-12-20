@@ -6,6 +6,7 @@ mod xplm;
 use commun::{
     client::{Client, Liaison},
     config::Config,
+    fms,
     protocole::{feux, Etat},
     suivi::decalage_m,
 };
@@ -22,6 +23,8 @@ use xplm::*;
 
 const MENU_CONNEXION: usize = 1;
 const MENU_FENETRE: usize = 2;
+/// En caractères.
+const LARGEUR: usize = 60;
 
 struct Lectures {
     lat: D,
@@ -166,6 +169,12 @@ struct Plugin {
     menu: Menu,
     fenetre: Fenetre,
     message: String,
+    /// Écriture du plan de vol reçu, hors du fil de X-Plane.
+    ecriture: Option<JoinHandle<String>>,
+    /// Lecture des pistes, SID et STAR demandées par le groupe.
+    lecture: Option<JoinHandle<(String, String)>>,
+    /// Ce que le dernier plan reçu est devenu.
+    plan: String,
 }
 
 // X-Plane n'appelle le plugin que depuis son fil principal.
@@ -198,7 +207,10 @@ impl Plugin {
             self.message = "Remplissez config.txt dans le dossier du plugin".into();
         } else {
             match Client::connecter(&config.valeur("serveur"), &config.valeur("cle")) {
-                Ok(c) => self.client = Some(c),
+                Ok(c) => {
+                    c.recevoir_plans();
+                    self.client = Some(c);
+                }
                 Err(e) => self.message = format!("Connexion impossible : {e}"),
             }
         }
@@ -217,6 +229,7 @@ impl Plugin {
             self.modeles = self.recherche.take().unwrap().join().unwrap_or_default();
             journal(&format!("{} modèles d'avion trouvés", self.modeles.len()));
         }
+        self.suivre_plan();
         let Some(client) = &self.client else {
             self.actualiser_lignes(None, &[]);
             return;
@@ -245,6 +258,45 @@ impl Plugin {
             })
             .collect();
         self.actualiser_lignes(Some(liaison), &infos);
+    }
+
+    /// Enregistre dans X-Plane le plan de vol envoyé depuis la carte.
+    fn suivre_plan(&mut self) {
+        if self.lecture.as_ref().is_none_or(|l| l.is_finished()) {
+            let lues = self.lecture.take().and_then(|l| l.join().ok());
+            if let Some(client) = &self.client {
+                if let Some((terrain, texte)) = lues {
+                    client.donner_procedures(&terrain, texte);
+                }
+                if let Some(terrain) = client.procedures_voulues().filter(|t| fms::aerodrome(t)) {
+                    let xplane = self.xplane.clone();
+                    self.lecture = Some(std::thread::spawn(move || {
+                        let texte = fms::terrain(&xplane, &terrain).texte();
+                        (terrain, texte)
+                    }));
+                }
+            }
+        }
+        let fini = match &self.ecriture {
+            Some(e) if !e.is_finished() => return,
+            Some(_) => {
+                let bilan = self.ecriture.take().unwrap().join();
+                self.plan = bilan.unwrap_or_else(|_| "Plan non enregistré : erreur interne".into());
+                journal(&self.plan);
+                true
+            }
+            None => false,
+        };
+        let Some(client) = &self.client else { return };
+        if let Some(points) = client.plan() {
+            let xplane = self.xplane.clone();
+            self.ecriture = Some(std::thread::spawn(move || {
+                let plan = fms::lire_plan(&points).unwrap_or_default();
+                fms::enregistrer(&xplane, &plan).unwrap_or_else(|e| e)
+            }));
+        } else if fini {
+            client.rendre_compte(&self.plan);
+        }
     }
 
     fn placer(&mut self, distants: &[(u64, Etat)], dt: f64) {
@@ -290,10 +342,26 @@ impl Plugin {
             l.push("Aucun autre pilote pour le moment".into());
         }
         l.extend_from_slice(pilotes);
+        l.extend(couper(&self.plan));
         if let Ok(mut g) = LIGNES.try_lock() {
             *g = l;
         }
     }
+}
+
+/// Coupe un texte entre les mots pour la largeur de la fenêtre.
+fn couper(texte: &str) -> Vec<String> {
+    let mut lignes: Vec<String> = vec![];
+    for mot in texte.split_whitespace() {
+        match lignes.last_mut() {
+            Some(l) if l.chars().count() + mot.chars().count() < LARGEUR => {
+                l.push(' ');
+                l.push_str(mot);
+            }
+            _ => lignes.push(mot.into()),
+        }
+    }
+    lignes
 }
 
 extern "C" fn boucle(dt: f32, _: f32, _: c_int, _: *mut c_void) -> f32 {
@@ -350,7 +418,7 @@ unsafe fn creer_fenetre() -> Fenetre {
         gauche: g + 50,
         haut: h - 100,
         droite: g + 470,
-        bas: h - 210,
+        bas: h - 300,
         visible: 0,
         dessin: dessiner,
         clic,
@@ -405,6 +473,9 @@ pub unsafe extern "C" fn XPluginStart(nom: *mut c_char, sig: *mut c_char, desc: 
         menu,
         fenetre: null_mut(),
         message: String::new(),
+        ecriture: None,
+        lecture: None,
+        plan: String::new(),
     });
     1
 }

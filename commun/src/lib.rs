@@ -2,6 +2,8 @@
 pub mod client;
 pub mod config;
 pub mod crypto;
+pub mod fms;
+pub mod procedures;
 pub mod protocole;
 pub mod suivi;
 
