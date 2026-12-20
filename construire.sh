@@ -14,6 +14,7 @@ CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
 plugin=dist/VolEnsemble/mac_x64/VolEnsemble.xpl
 mkdir -p "$(dirname "$plugin")" dist/serveur dist/FlightSimulator
 lipo -create -output "$plugin" target/*-apple-darwin/release/libvol_ensemble_xplane.dylib
+install_name_tool -id VolEnsemble.xpl "$plugin"
 codesign --force --sign - "$plugin"
 cp target/x86_64-unknown-linux-musl/release/vol-ensemble-serveur dist/serveur/
 cp serveur/installation/* dist/serveur/
