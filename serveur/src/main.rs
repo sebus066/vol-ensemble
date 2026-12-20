@@ -1,5 +1,9 @@
 //! Relais : reçoit la position de chaque pilote et la transmet aux autres.
 mod carte;
+mod meteo;
+mod notam;
+mod plan;
+mod plaques;
 
 use commun::{
     crypto::{nouvelle_cle_hex, Coffre},
@@ -168,7 +172,14 @@ fn lancer() -> Result<(), String> {
     println!("Serveur prêt sur le port UDP {port}");
 
     let relais = Arc::new(Mutex::new(Relais::nouveau(coffre)));
-    carte::servir(port, relais.clone());
+    let donnees = std::path::Path::new(&chemin).parent().unwrap_or(std::path::Path::new(""));
+    let plaques = plaques::Plaques::ouvrir(donnees)
+        .map_err(|e| eprintln!("Cartes d'aéroport indisponibles : {e}"))
+        .ok();
+    if let Some(p) = &plaques {
+        println!("Code de la carte (cartes d'aéroport et plan de vol) : {}", p.code());
+    }
+    carte::servir(port, carte::Site { relais: relais.clone(), plaques, meteo: meteo::Meteo::default(), notam: notam::Notam::default() });
     let mut tampon = [0u8; 1500];
     let mut purge = Instant::now();
     loop {

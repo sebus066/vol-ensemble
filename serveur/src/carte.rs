@@ -1,5 +1,11 @@
 //! Page web : carte en direct des avions connectés.
-use crate::Relais;
+use crate::{
+    meteo::Meteo,
+    notam::Notam,
+    plan,
+    plaques::{Plaques, TAILLE_MAX},
+    Relais,
+};
 use std::{
     fmt::Write as _,
     io::{Read, Write},
@@ -14,8 +20,17 @@ use std::{
 const VISITEURS_MAX: usize = 32;
 const FONDS: &str = "https://tile.openstreetmap.org https://*.tile.opentopomap.org https://data.geopf.fr";
 
+/// Ce que la page montre.
+pub struct Site {
+    pub relais: Arc<Mutex<Relais>>,
+    pub plaques: Option<Plaques>,
+    pub meteo: Meteo,
+    pub notam: Notam,
+}
+
 /// Sert la page dans un fil séparé. Le relais continue même si le port est déjà pris.
-pub fn servir(port: u16, relais: Arc<Mutex<Relais>>) {
+pub fn servir(port: u16, site: Site) {
+    let site = Arc::new(site);
     let ecoute = match TcpListener::bind(("0.0.0.0", port)) {
         Ok(e) => e,
         Err(e) => return eprintln!("Carte indisponible, port TCP {port} : {e}"),
@@ -32,45 +47,121 @@ pub fn servir(port: u16, relais: Arc<Mutex<Relais>>) {
                 visiteurs.fetch_sub(1, Ordering::Relaxed);
                 continue;
             }
-            let (relais, visiteurs) = (relais.clone(), visiteurs.clone());
+            let (site, visiteurs) = (site.clone(), visiteurs.clone());
             std::thread::spawn(move || {
-                let _ = repondre(prise, &relais);
+                let _ = repondre(prise, &site);
                 visiteurs.fetch_sub(1, Ordering::Relaxed);
             });
         }
     });
 }
 
-fn repondre(mut prise: TcpStream, relais: &Mutex<Relais>) -> std::io::Result<()> {
+fn repondre(mut prise: TcpStream, site: &Site) -> std::io::Result<()> {
     prise.set_read_timeout(Some(Duration::from_secs(3)))?;
     prise.set_write_timeout(Some(Duration::from_secs(10)))?;
     let limite = Instant::now() + Duration::from_secs(5);
     let mut demande = Vec::new();
     let mut tampon = [0u8; 2048];
-    while !demande.windows(4).any(|f| f == b"\r\n\r\n") {
+    let fin = loop {
+        if let Some(i) = demande.windows(4).position(|f| f == b"\r\n\r\n") {
+            break i + 4;
+        }
         let n = prise.read(&mut tampon)?;
         if n == 0 || demande.len() > 16_384 || Instant::now() > limite {
             return Ok(());
         }
         demande.extend_from_slice(&tampon[..n]);
-    }
-    let premiere = demande.split(|&o| o == b'\r').next().unwrap_or(&[]);
-    let (statut, genre, corps) = page(&String::from_utf8_lossy(premiere), relais);
+    };
+    let mut recu = demande.split_off(fin);
+    let entetes = String::from_utf8_lossy(&demande);
+    let premiere = entetes.lines().next().unwrap_or("");
+    let (statut, genre, corps) = match premiere.split_once(' ') {
+        Some((verbe @ ("POST" | "DELETE"), reste)) => {
+            let taille = entete(&entetes, "content-length").and_then(|t| t.parse().ok()).unwrap_or(0);
+            if taille <= TAILLE_MAX {
+                // Lu même si la demande est refusée, sinon le navigateur ne voit pas la réponse.
+                let limite = Instant::now() + Duration::from_secs(60);
+                let code = entete(&entetes, "x-code").unwrap_or("");
+                let garder = site.plaques.as_ref().is_some_and(|p| p.autorise(code));
+                let mut lu = recu.len();
+                while lu < taille {
+                    let n = prise.read(&mut tampon)?;
+                    if n == 0 || Instant::now() > limite {
+                        return Ok(());
+                    }
+                    lu += n;
+                    if garder {
+                        recu.extend_from_slice(&tampon[..n]);
+                    }
+                }
+            }
+            let (statut, corps) = if taille > TAILLE_MAX {
+                ("413 Content Too Large", String::new())
+            } else {
+                modifier(verbe, reste, entete(&entetes, "x-code").unwrap_or(""), &recu, site.plaques.as_ref())
+            };
+            (statut, "application/json", corps.into_bytes())
+        }
+        _ => page(premiere, site),
+    };
+    // Le numéro d'une carte ne sert qu'une fois : son image ne change jamais.
+    let cache = if genre == "image/jpeg" { "private, max-age=31536000, immutable" } else { "no-cache" };
     let codage = if corps.starts_with(&[0x1f, 0x8b]) { "Content-Encoding: gzip\r\n" } else { "" };
-    let entete = format!(
-        "HTTP/1.1 {statut}\r\nContent-Type: {genre}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n{codage}\
+    let reponse = format!(
+        "HTTP/1.1 {statut}\r\nContent-Type: {genre}\r\nContent-Length: {}\r\nCache-Control: {cache}\r\nConnection: close\r\n{codage}\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: strict-origin-when-cross-origin\r\n\
          Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {FONDS}\r\n\r\n",
         corps.len()
     );
-    prise.write_all(entete.as_bytes())?;
-    if !premiere.starts_with(b"HEAD ") {
+    prise.write_all(reponse.as_bytes())?;
+    if !premiere.starts_with("HEAD ") {
         prise.write_all(&corps)?;
     }
     Ok(())
 }
 
-fn page(demande: &str, relais: &Mutex<Relais>) -> (&'static str, &'static str, Vec<u8>) {
+fn entete<'a>(entetes: &'a str, nom: &str) -> Option<&'a str> {
+    entetes.lines().skip(1).find_map(|l| l.split_once(':').filter(|(n, _)| n.eq_ignore_ascii_case(nom))).map(|(_, v)| v.trim())
+}
+
+fn numero(chemin: &str) -> Option<u64> {
+    chemin.strip_prefix("/cartes/")?.strip_suffix(".jpg")?.parse().ok()
+}
+
+/// Ajoute ou retire une carte d'aéroport, ou change le plan de vol, pour qui connaît le code.
+fn modifier(verbe: &str, reste: &str, code: &str, corps: &[u8], plaques: Option<&Plaques>) -> (&'static str, String) {
+    let Some(plaques) = plaques else { return ("503 Service Unavailable", String::new()) };
+    let adresse = reste.split(' ').next().unwrap_or("");
+    let (chemin, parametres) = adresse.split_once('?').unwrap_or((adresse, ""));
+    let id = numero(chemin);
+    if !matches!((verbe, chemin, id), ("POST", "/cartes" | "/plan", _) | ("DELETE", _, Some(_))) {
+        return ("405 Method Not Allowed", String::new());
+    }
+    if !plaques.autorise(code) {
+        return ("403 Forbidden", String::new());
+    }
+    match id {
+        None => {
+            let fiche = if chemin == "/plan" {
+                plan::ecrire(&plaques.donnees, corps)
+            } else {
+                plaques.ajouter(parametres, corps)
+            };
+            fiche.map_or_else(|e| (e, String::new()), |fiche| ("200 OK", fiche))
+        }
+        Some(id) => match plaques.retirer(id) {
+            Ok(()) => ("200 OK", "{}".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ("404 Not Found", String::new()),
+            Err(e) => {
+                eprintln!("Carte non retirée : {e}");
+                ("500 Internal Server Error", String::new())
+            }
+        },
+    }
+}
+
+fn page(demande: &str, site: &Site) -> (&'static str, &'static str, Vec<u8>) {
+    let plaques = site.plaques.as_ref();
     const JSON: &str = "application/json";
     const JS: &str = "text/javascript; charset=utf-8";
     const CSS: &str = "text/css; charset=utf-8";
@@ -78,7 +169,8 @@ fn page(demande: &str, relais: &Mutex<Relais>) -> (&'static str, &'static str, V
     if !matches!(mots.next(), Some("GET" | "HEAD")) {
         return ("405 Method Not Allowed", "text/plain", vec![]);
     }
-    let chemin = mots.next().unwrap_or("").split('?').next().unwrap_or("");
+    let adresse = mots.next().unwrap_or("");
+    let (chemin, parametres) = adresse.split_once('?').unwrap_or((adresse, ""));
     let (genre, corps) = match chemin {
         "/" => ("text/html; charset=utf-8", include_bytes!("../web/index.html").to_vec()),
         "/carte.css" => (CSS, include_bytes!("../web/carte.css").to_vec()),
@@ -87,18 +179,38 @@ fn page(demande: &str, relais: &Mutex<Relais>) -> (&'static str, &'static str, V
         "/pdf.mjs" => (JS, include_bytes!("../web/pdfjs/pdf.min.mjs.gz").to_vec()),
         "/pdf.worker.mjs" => (JS, include_bytes!("../web/pdfjs/pdf.worker.min.mjs.gz").to_vec()),
         "/aero.js" => (JS, include_bytes!("../web/aero.js").to_vec()),
+        "/espagne.json" => (JSON, include_bytes!("../web/espagne.json.gz").to_vec()),
         "/aero.json" => (JSON, include_bytes!("../web/aero.json.gz").to_vec()),
         "/icone.svg" => ("image/svg+xml", include_bytes!("../web/icone.svg").to_vec()),
         "/leaflet.css" => (CSS, include_bytes!("../web/leaflet/leaflet.css").to_vec()),
         "/leaflet.js" => (JS, include_bytes!("../web/leaflet/leaflet.js").to_vec()),
-        "/avions.json" => (JSON, avions(&relais.lock().unwrap(), Instant::now()).into_bytes()),
-        "/traces.json" => (JSON, traces(&relais.lock().unwrap()).into_bytes()),
-        _ => return ("404 Not Found", "text/plain; charset=utf-8", "Page introuvable".into()),
+        "/avions.json" => (JSON, avions(&site.relais.lock().unwrap(), Instant::now()).into_bytes()),
+        "/traces.json" => (JSON, traces(&site.relais.lock().unwrap()).into_bytes()),
+        "/plan.js" => (JS, include_bytes!("../web/plan.js").to_vec()),
+        "/meteo.js" => (JS, include_bytes!("../web/meteo.js").to_vec()),
+        "/notam.js" => (JS, include_bytes!("../web/notam.js").to_vec()),
+        "/notam.json" => match site.notam.lire(parametres) {
+            Ok(corps) => (JSON, corps),
+            Err(statut) => return (statut, "text/plain", vec![]),
+        },
+        "/plan.json" => (JSON, plan::lire(plaques.map_or("".as_ref(), |p| &p.donnees)).into_bytes()),
+        "/metar.json" | "/taf.txt" => {
+            let releve = if chemin == "/metar.json" { site.meteo.metar() } else { site.meteo.taf() };
+            match releve {
+                Some(corps) => (if chemin == "/metar.json" { JSON } else { "text/plain; charset=utf-8" }, corps),
+                None => return ("503 Service Unavailable", "text/plain", vec![]),
+            }
+        }
+        "/cartes.json" => (JSON, plaques.map_or("[]".into(), Plaques::liste).into_bytes()),
+        _ => match numero(chemin).and_then(|id| plaques?.image(id)) {
+            Some(image) => ("image/jpeg", image),
+            None => return ("404 Not Found", "text/plain; charset=utf-8", "Page introuvable".into()),
+        },
     };
     ("200 OK", genre, corps)
 }
 
-fn chaine(s: &str) -> String {
+pub fn chaine(s: &str) -> String {
     let mut r = String::from("\"");
     for c in s.chars() {
         match c {
@@ -163,13 +275,38 @@ mod tests {
     #[test]
     fn pages() {
         let coffre = commun::crypto::Coffre::depuis_hex(&commun::crypto::nouvelle_cle_hex()).unwrap();
-        let relais = Mutex::new(Relais::nouveau(coffre));
-        assert_eq!(page("GET /avions.json?x=1 HTTP/1.1", &relais).2, b"[]");
-        assert!(page("GET / HTTP/1.1", &relais).2.starts_with(b"<!doctype html>"));
-        for fichier in ["aero.json", "pdf.mjs", "pdf.worker.mjs"] {
-            assert!(page(&format!("GET /{fichier} HTTP/1.1"), &relais).2.starts_with(&[0x1f, 0x8b]));
+        let relais = Arc::new(Mutex::new(Relais::nouveau(coffre)));
+        let site = Site { relais, plaques: None, meteo: Meteo::default(), notam: Notam::default() };
+        assert_eq!(page("GET /avions.json?x=1 HTTP/1.1", &site).2, b"[]");
+        assert!(page("GET / HTTP/1.1", &site).2.starts_with(b"<!doctype html>"));
+        for fichier in ["aero.json", "espagne.json", "pdf.mjs", "pdf.worker.mjs"] {
+            assert!(page(&format!("GET /{fichier} HTTP/1.1"), &site).2.starts_with(&[0x1f, 0x8b]));
         }
-        assert_eq!(page("GET /cle.txt HTTP/1.1", &relais).0, "404 Not Found");
-        assert_eq!(page("POST / HTTP/1.1", &relais).0, "405 Method Not Allowed");
+        assert_eq!(page("GET /cle.txt HTTP/1.1", &site).0, "404 Not Found");
+        assert_eq!(page("POST / HTTP/1.1", &site).0, "405 Method Not Allowed");
+    }
+
+    #[test]
+    fn code_exige_pour_modifier() {
+        let (dossier, p) = crate::plaques::tests::essai("code");
+        let (q, jpeg) = ("/cartes?nom=A&l=1&h=1&a=1&b=0&x=0&y=0 HTTP/1.1", [0xff, 0xd8, 0xff]);
+        assert_eq!(modifier("POST", q, "faux", &jpeg, Some(&p)).0, "403 Forbidden");
+        let (statut, fiche) = modifier("POST", q, p.code(), &jpeg, Some(&p));
+        assert_eq!(statut, "200 OK");
+        let id = fiche.split([':', ',']).nth(1).unwrap().to_string();
+        let image = format!("/cartes/{id}.jpg HTTP/1.1");
+        let coffre = commun::crypto::Coffre::depuis_hex(&commun::crypto::nouvelle_cle_hex()).unwrap();
+        let relais = Arc::new(Mutex::new(Relais::nouveau(coffre)));
+        let site = Site { relais, plaques: Some(p), meteo: Meteo::default(), notam: Notam::default() };
+        let p = site.plaques.as_ref().unwrap();
+        assert_eq!(page(&format!("GET {image}"), &site).2, jpeg);
+        assert_eq!(page("GET /cartes/../code-carte.txt HTTP/1.1", &site).0, "404 Not Found");
+        assert_eq!(modifier("DELETE", &image, "", &[], Some(p)).0, "403 Forbidden");
+        assert_eq!(modifier("DELETE", &image, p.code(), &[], Some(p)).0, "200 OK");
+        assert_eq!(modifier("DELETE", &image, p.code(), &[], Some(p)).0, "404 Not Found");
+        assert_eq!(modifier("POST", "/plan HTTP/1.1", "", b"110", Some(p)).0, "403 Forbidden");
+        assert_eq!(modifier("POST", "/plan HTTP/1.1", p.code(), b"110\n42 2 LFMP", Some(p)).0, "200 OK");
+        assert!(page("GET /plan.json HTTP/1.1", &site).2.ends_with(b"\"LFMP\"]]}"));
+        std::fs::remove_dir_all(dossier).unwrap();
     }
 }

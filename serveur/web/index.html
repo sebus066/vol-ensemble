@@ -10,26 +10,58 @@
 </head>
 <body>
 <div id="carte" role="application" aria-label="Carte des avions en direct"></div>
-<aside id="panneau">
-  <header>
-    <h1>Vol ensemble</h1>
-    <p id="etat" role="status">Connexion au serveur…</p>
-  </header>
-  <ul id="pilotes"></ul>
-  <p id="distance" hidden></p>
-  <section id="superpositions">
-    <ul id="plaques"></ul>
-    <button id="ajouter" class="bouton" type="button">Ajouter une carte d'aéroport</button>
+<aside id="volet" aria-labelledby="titre-volet" hidden>
+  <header><div><h2 id="titre-volet"></h2><p id="sous-titre"></p></div><button id="fermer-volet" class="croix" type="button" aria-label="Fermer">✕</button></header>
+  <section data-volet="pilotes">
+    <ul id="pilotes"></ul>
+    <p id="vide">Dès qu'un pilote se connecte, il apparaît ici.</p>
+    <p id="distance" hidden></p>
   </section>
-  <footer>
+  <section data-volet="plan">
+    <form id="ajout-point"><input id="recherche" list="noms" aria-label="Aérodrome ou point à ajouter" placeholder="LFMP, MP-EA…" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="bouton" type="submit">Ajouter</button></form>
+    <datalist id="noms"></datalist>
+    <button id="tracer" class="bouton plein" type="button" aria-pressed="false">Tracer sur la carte</button>
+    <p id="aide-plan">Ajoutez des points par leur nom, ou tracez la route sur la carte.</p>
+    <p id="aide-trace" hidden>Touchez la carte pour ajouter un point. Tirez un point pour le déplacer, ou un petit rond pour en insérer un.</p>
+    <p id="etat-plan" role="status"></p>
+    <ol id="points"></ol>
+    <p id="total" hidden></p>
+    <label id="regle-vitesse">Vitesse de croisière <span><input id="vitesse" type="number" min="20" max="900" step="5" inputmode="numeric"> kt</span></label>
+    <div id="outils-plan" hidden>
+      <button id="voir-plan" class="bouton" type="button">Voir la route</button>
+      <button id="inverser" class="bouton" type="button">Inverser</button>
+      <button id="effacer" class="bouton" type="button">Effacer</button>
+    </div>
+  </section>
+  <section data-volet="couches">
+    <h3>Météo des aérodromes</h3>
+    <div id="meteo" class="choix" role="group" aria-label="Météo des aérodromes"><button type="button" data-oui="0">Masquée</button><button type="button" data-oui="1">Affichée</button></div>
+    <p id="etat-meteo" role="status"></p>
+    <h3>Carte aéronautique</h3>
     <div id="aero" class="choix" role="group" aria-label="Carte aéronautique"></div>
+    <label class="reglage" id="reglage-aero"><span>Opacité</span><input id="opacite-aero" type="range" min="10" max="100" step="5"><output></output></label>
+    <h3>Fond de carte</h3>
     <div id="fonds" class="choix" role="group" aria-label="Fond de carte"></div>
-    <button id="tous" type="button">Voir tout le monde</button>
-  </footer>
+    <label class="reglage"><span>Opacité</span><input id="opacite-fond" type="range" min="0" max="100" step="5"><output></output></label>
+  </section>
+  <section data-volet="aeroports">
+    <ul id="plaques"></ul>
+    <button id="ajouter" class="bouton plein" type="button">Ajouter une carte d'aéroport</button>
+  </section>
 </aside>
+<div id="bandeau">
+  <div id="marque"><img src="icone.svg" alt=""><div><h1>Vol ensemble</h1><p id="etat" role="status">Connexion au serveur…</p></div></div>
+  <nav aria-label="Menu">
+    <button type="button" data-onglet="carte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20"/></svg>Carte</button>
+    <button type="button" data-onglet="pilotes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500c1 0 1.500 1.300 1.500 2.500v4l8 4.500v2l-8-2.200v4.700l2.500 2v1.500L12 20.500 8 21.500V20l2.500-2v-4.700l-8 2.200v-2l8-4.500V5c0-1.200.5-2.500 1.500-2.500z"/></svg><span>Pilotes<b id="nombre-pilotes"></b></span></button>
+    <button type="button" data-onglet="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="19" r="2.200"/><circle cx="19" cy="5" r="2.200"/><path d="M7.200 19H16a3.500 3.500 0 0 0 0-7H8a3.500 3.500 0 0 1 0-7h8.800"/></svg><span>Plan<b id="nombre-points"></b></span></button>
+    <button type="button" data-onglet="couches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>Couches</button>
+    <button type="button" data-onglet="aeroports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3 4 21M16 3l4 18M12 4v3M12 10.500v3M12 17v3"/></svg><span>Aéroports<b id="nombre-plaques"></b></span></button>
+  </nav>
+</div>
 <p id="consigne" role="status" hidden><span></span> <button type="button">Annuler</button></p>
 <dialog id="atelier" aria-labelledby="titre-atelier">
-  <header><h2 id="titre-atelier">Ajouter une carte d'aéroport</h2><button id="fermer" type="button" aria-label="Fermer">✕</button></header>
+  <header><h2 id="titre-atelier">Ajouter une carte d'aéroport</h2><button id="fermer" class="croix" type="button" aria-label="Fermer">✕</button></header>
   <div id="etape-fichier">
     <label>Aérodrome <input id="code" list="codes" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="LFMP"></label>
     <datalist id="codes"></datalist>
@@ -50,9 +82,21 @@
     </div>
   </div>
 </dialog>
+<dialog id="acces" aria-labelledby="titre-acces">
+  <form method="dialog">
+    <h2 id="titre-acces">Code de la carte</h2>
+    <p>Il protège les cartes d'aéroport et le plan de vol du groupe. Le serveur l'affiche à son démarrage.</p>
+    <input id="code-carte" aria-label="Code de la carte" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="xxxxx-xxxxx">
+    <p id="erreur-code" role="alert"></p>
+    <div><button id="annuler-code" class="bouton" type="button">Annuler</button> <button class="bouton plein" value="ok">Valider</button></div>
+  </form>
+</dialog>
 <script src="leaflet.js"></script>
 <script src="superposition.js"></script>
 <script src="aero.js"></script>
+<script src="meteo.js"></script>
+<script src="notam.js"></script>
+<script src="plan.js"></script>
 <script src="carte.js"></script>
 </body>
 </html>

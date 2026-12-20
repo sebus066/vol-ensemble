@@ -11,7 +11,7 @@ services:
       # Carte en direct, à ouvrir dans un navigateur.
       - "24512:24512/tcp"
     volumes:
-      # Contient la clé du groupe, conservée lors des mises à jour.
+      # Contient la clé du groupe, les cartes d'aéroport et le plan de vol, conservés lors des mises à jour.
       - donnees:/donnees
     read_only: true
     cap_drop: [ALL]

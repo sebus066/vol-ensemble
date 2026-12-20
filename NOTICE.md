@@ -150,33 +150,69 @@ Le serveur affiche une carte avec la position, l'altitude, la vitesse et le chem
 
 Sur le même réseau que le serveur, ouvrez `http://adresse-du-serveur:24512`, par exemple `http://192.168.1.50:24512`.
 
-- Touchez un avion ou son nom pour le suivre. « Voir tout le monde » recadre la carte.
+- Touchez un avion ou son nom pour le suivre. Le bouton au-dessus du zoom recadre la carte sur tout le monde.
 - Trois fonds sont disponibles : plan, relief et photo aérienne (détaillée en France).
 
 ### Cartes VFR et IFR
 
-Elles couvrent la France et s'ajoutent au fond choisi. Touchez la carte pour lire les altitudes, fréquences et pistes.
+Elles couvrent la France et l'Espagne, Baléares et Canaries comprises, et s'ajoutent au fond choisi. Touchez la carte pour lire les altitudes, fréquences et pistes.
 
 | Bouton | Ce qu'il montre |
 |---|---|
 | **VFR** | Zones de contrôle et TMA (bleu ou violet), zones P, R et D (rouge), SIV (vert), aérodromes, points VFR et balises |
 | **IFR** | Routes basses (bleu foncé) et hautes (violet), points, balises, terrains IFR et leurs ILS |
 
-Les données viennent du SIA et leur date est affichée en bas de la carte. **Elles servent à la simulation uniquement, jamais à un vrai vol.**
+Les données viennent du SIA pour la France et d'ENAIRE pour l'Espagne. Elles ont été adaptées, ne sont pas officielles, et leur date est affichée en bas de la carte. **Elles servent à la simulation uniquement, jamais à un vrai vol.**
+
+Pour mieux voir l'une ou l'autre, ouvrez **Couches** dans le bandeau du bas : un curseur règle l'opacité du fond, l'autre celle de la carte VFR ou IFR. Vos réglages sont retenus dans votre navigateur.
+
+### Afficher la météo
+
+Dans **Couches**, choisissez « Affichée » sous « Météo des aérodromes ». Chaque pastille montre le vent : la flèche indique où il souffle, et la couleur l'état du ciel (vert et bleu : vol à vue, rouge et violet : vol aux instruments).
+
+Touchez une pastille pour lire le vent, la piste la plus face au vent, la visibilité, les nuages, le QNH, puis le METAR et le TAF. Avec la carte VFR ou IFR, touchez un aérodrome : s'il n'a pas de météo, la station la plus proche est donnée.
+
+Les relevés viennent de [aviationweather.gov](https://aviationweather.gov) et couvrent la France, l'Espagne et leurs voisins. C'est le serveur qui les demande : il doit avoir accès à Internet. Ils correspondent à la météo réelle, donc à celle du simulateur seulement s'il est réglé ainsi.
+
+### Lire les NOTAM
+
+Avec la carte VFR ou IFR, touchez un aérodrome : la ligne **NOTAM** indique combien sont valables dans les 24 heures à venir. Touchez-la pour les lire. Sur un point VFR, une balise ou un point IFR, ce sont les NOTAM à moins de 10 NM. Ailleurs, dans une zone, ils sont cherchés quand vous ouvrez la ligne.
+
+Ils viennent de [SOFIA-Briefing](https://sofia-briefing.aviation-civile.gouv.fr), le site officiel français, qui couvre aussi l'Espagne. Ils sont gardés 30 minutes par le serveur. Les NOTAM généraux, qui portent sur plus de 50 NM, sont comptés sans être montrés autour d'un point. **Simulation uniquement** : pour un vrai vol, consultez toujours le site officiel.
+
+### Préparer un plan de vol
+
+Le plan est commun : tout le groupe voit la même route, quelques secondes après chaque changement.
+
+1. Dans le bandeau du bas, ouvrez **Plan**.
+2. Tapez un aérodrome, un point VFR ou une balise, puis **Ajouter**. Ou cliquez sur **Tracer sur la carte** et touchez les points de passage.
+3. Pendant le tracé, tirez un point pour le déplacer, ou un petit rond pour ajouter un point au milieu. Cliquez ensuite sur **Terminer**.
+4. Réglez votre vitesse de croisière.
+
+Chaque branche donne le cap magnétique, la distance et le temps, sans tenir compte du vent. Pour modifier le plan, il faut le code de la carte, expliqué ci-dessous.
 
 ### Poser une carte d'aéroport
 
 Une carte d'atterrissage à vue (VAC), ou toute autre carte en PDF ou en image, peut être posée sur la carte en direct.
 
-1. Cliquez sur **Ajouter une carte d'aéroport** et vérifiez le code de l'aérodrome.
+1. Dans le bandeau du bas, ouvrez **Aéroports**, cliquez sur **Ajouter une carte d'aéroport** et vérifiez le code de l'aérodrome.
 2. Suivez le lien vers la carte VAC officielle, enregistrez le PDF, puis choisissez-le.
-3. Choisissez la page. L'atterrissage à vue est proposé en premier.
+3. Choisissez la page. L'atterrissage à vue est proposé en premier, et seul le plan est gardé : le titre et les tableaux sont retirés.
 4. Touchez les deux bouts de piste demandés : la carte se place, se tourne et se met à l'échelle.
-5. Cliquez sur **Poser sur la carte**, puis réglez l'**opacité** dans le panneau.
+5. Cliquez sur **Poser sur la carte**. La première fois, tapez le code de la carte.
+6. Réglez l'**opacité** dans le même volet.
 
-« Garder une partie » retire les tableaux et les marges. S'il n'y a pas de piste connue, choisissez « Autre endroit » comme repère et touchez le même endroit sur la grande carte.
+Pour choisir vous-même la partie à garder, cliquez sur « Garder toute la page », puis sur « Garder une partie », et tracez un rectangle. S'il n'y a pas de piste connue, choisissez « Autre endroit » comme repère et touchez le même endroit sur la grande carte.
 
-Les cartes posées restent dans votre navigateur : chacun ajoute les siennes, et rien n'est envoyé au serveur.
+Les cartes sont rangées sur le serveur : tout le groupe les voit, et elles restent après un redémarrage ou une mise à jour. Retirer une carte la retire pour tout le monde. L'opacité reste propre à chacun.
+
+Le serveur affiche le **code de la carte** à chaque démarrage. Pour le relire avec Docker :
+
+```
+docker exec vol-ensemble cat /donnees/code-carte.txt
+```
+
+Les cartes officielles sont protégées par un droit d'auteur. Si la carte en direct est ouverte sur Internet, protégez-la par un mot de passe, comme expliqué ci-dessous.
 
 ### Ouvrir la carte depuis l'extérieur
 
@@ -193,6 +229,8 @@ Ne redirigez pas le port 24512 en TCP dans la box : seul l'UDP est nécessaire p
 |---|---|
 | « Serveur injoignable » ou « Problème : ... le serveur ne répond pas » | L'adresse, la clé (une mauvaise clé donne le même message), la redirection du port en **UDP**, et que le serveur tourne |
 | Le plugin n'apparaît pas dans X-Plane sur Mac | La commande à la fin de la partie X-Plane |
+| « Météo indisponible » sur la carte | Le serveur a accès à Internet, et `curl` ou `wget` est installé (déjà présent avec Docker) |
+| « NOTAM indisponibles » sur la carte | Le serveur a accès à Internet et `curl` est installé (déjà présent avec Docker). Le site officiel est parfois en panne : réessayez plus tard |
 | La carte en direct ne s'ouvre pas | L'adresse commence par `http://`, et `docker logs vol-ensemble` affiche « Carte en direct » |
 | « SimConnect.dll est introuvable » | L'étape 2 de la partie Flight Simulator |
 | « En attente d'un vol... » | Commencez un vol, le programme n'envoie rien depuis les menus |

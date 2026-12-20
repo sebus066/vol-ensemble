@@ -121,6 +121,7 @@ def main(source):
             round(float(a.findtext("ArpLat")), 5), round(float(a.findtext("ArpLong")), 5),
             int(a.findtext("AdRefAltFt") or 0), a.findtext("AdStatut"), a.findtext("TfcIfr") == "oui",
             sorted(pistes[pk], key=lambda p: -p[1]), frequences["Ad", pk], ils[pk],
+            float(a.findtext("AdMagVar") or 0),
         ])
 
     radio = {r.find("NavFix").get("pk"): r.findtext("Frequence") for r in liste("RadioNav")}

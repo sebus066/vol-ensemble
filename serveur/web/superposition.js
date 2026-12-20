@@ -1,27 +1,57 @@
 'use strict';
-// Cartes d'aéroport (PDF ou image) posées sur la carte. Elles restent dans ce navigateur, rien n'est envoyé au serveur.
+// Cartes d'aéroport (PDF ou image) posées sur la carte. Le serveur les garde pour tout le groupe.
 const Superposition = (() => {
   const $ = id => document.getElementById(id);
   const TAILLE_MAX = 2800, VOISIN_KM = 40;
   const poses = new Map();
   let carte = null, attente = null, travail = null;
 
-  // ---- Stockage dans le navigateur ----
-  const base = new Promise((ok, non) => {
-    const r = indexedDB.open('vol-ensemble', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('plaques', { keyPath: 'id', autoIncrement: true });
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => non(r.error);
-  });
-  async function stock(mode, action) {
-    const b = await base;
-    return new Promise((ok, non) => {
-      const r = action(b.transaction('plaques', mode).objectStore('plaques'));
-      r.onsuccess = () => ok(r.result);
-      r.onerror = () => non(r.error);
+  // ---- Cartes rangées sur le serveur, réglages d'affichage dans ce navigateur ----
+  const lireLocal = (cle, defaut) => { try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch { return defaut; } };
+  const ecrireLocal = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v)); } catch { /* navigation privée */ } };
+  const reglages = lireLocal('plaques', {});
+  const regler = p => { reglages[p.id] = { opacite: p.opacite, visible: p.visible }; ecrireLocal('plaques', reglages); };
+  let code = lireLocal('code-carte', '');
+
+  /// Le serveur demande un code pour ajouter ou retirer une carte. Renvoie null si l'utilisateur renonce.
+  async function modifier(adresse, options) {
+    for (;;) {
+      const r = await fetch(adresse, { ...options, headers: { 'X-Code': code } });
+      if (r.status !== 403) {
+        if (!r.ok) throw new Error(r.status);
+        ecrireLocal('code-carte', code);
+        return r.json();
+      }
+      const saisi = await demanderCode(code ? 'Ce code ne convient pas.' : '');
+      if (saisi === null) return null;
+      code = saisi;
+    }
+  }
+  function demanderCode(erreur) {
+    $('erreur-code').textContent = erreur;
+    $('code-carte').value = '';
+    $('acces').returnValue = '';
+    $('acces').showModal();
+    return new Promise(ok => {
+      $('acces').onclose = () => ok($('acces').returnValue === 'ok' ? $('code-carte').value.replace(/[^0-9a-z]/gi, '') : null);
     });
   }
-  const enregistrer = p => stock('readwrite', s => s.put(p)).catch(() => {});
+
+  let tour = 0;
+  /// Affiche les cartes ajoutées par les autres et enlève celles qui ont été retirées.
+  async function actualiser() {
+    const t = ++tour;
+    let liste;
+    try {
+      const r = await fetch('cartes.json', { cache: 'no-store' });
+      if (!r.ok) return;
+      liste = await r.json();
+    } catch { return; }
+    // Une carte a été ajoutée ou retirée entre-temps : cette liste est dépassée.
+    if (t !== tour) return;
+    for (const id of [...poses.keys()]) if (!liste.some(p => p.id === id)) poses.get(id)();
+    for (const p of liste) if (!poses.has(p.id)) montrer(p);
+  }
 
   // ---- Affichage ----
   const versMonde = ({ lat, lng }) => [(lng + 180) / 360, .5 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / (2 * Math.PI)];
@@ -37,42 +67,43 @@ const Superposition = (() => {
   const Plaque = L.Layer.extend({
     initialize(plaque) { this.plaque = plaque; },
     onAdd(c) {
-      this.url = URL.createObjectURL(this.plaque.image);
       const i = this.image = document.createElement('img');
       i.className = 'plaque leaflet-zoom-animated';
       i.alt = '';
-      i.src = this.url;
+      i.src = `cartes/${this.plaque.id}.jpg`;
       i.style.opacity = this.plaque.opacite;
       c.getPane('plaques').append(i);
       this.dessiner();
     },
-    onRemove() { this.image.remove(); URL.revokeObjectURL(this.url); },
+    onRemove() { this.image.remove(); },
     getEvents() { return { viewreset: this.dessiner, zoom: this.dessiner, zoomend: this.dessiner, zoomanim: this.animer }; },
     dessiner() { this.poser(carte.latLngToLayerPoint(this.origine()), carte.getZoom()); },
     animer(e) { this.poser(carte._latLngToNewLayerPoint(this.origine(), e.zoom, e.center), e.zoom); },
-    origine() { return versPosition([this.plaque.calage.x, this.plaque.calage.y]); },
+    origine() { return versPosition([this.plaque.x, this.plaque.y]); },
     poser(o, zoom) {
-      const t = 256 * 2 ** zoom, { a, b } = this.plaque.calage;
+      const t = 256 * 2 ** zoom, { a, b } = this.plaque;
       this.image.style.transform = `matrix(${a * t}, ${b * t}, ${-b * t}, ${a * t}, ${o.x}, ${o.y})`;
     },
   });
 
   function cadrer(p) {
-    const coins = [[0, 0], [p.l, 0], [0, p.h], [p.l, p.h]].map(c => versPosition(placer(p.calage, c)));
+    const coins = [[0, 0], [p.l, 0], [0, p.h], [p.l, p.h]].map(c => versPosition(placer(p, c)));
     suivi = null;
     afficherChoix();
     carte.fitBounds(L.latLngBounds(coins), { ...marges(), animate: false });
   }
+  const compter = () => { $('nombre-plaques').textContent = poses.size || ''; };
   function montrer(p) {
+    Object.assign(p, { opacite: .7, visible: true }, reglages[p.id]);
     const couche = new Plaque(p), li = document.createElement('li');
     if (p.visible) couche.addTo(carte);
-    li.innerHTML = `<div><input type="checkbox"><button type="button" class="nom-plaque" title="Aller à cette carte"></button><button type="button" class="retirer" title="Retirer cette carte">✕</button></div>
+    li.innerHTML = `<div><input type="checkbox"><button type="button" class="nom-plaque" title="Aller à cette carte"></button><button type="button" class="retirer" title="Retirer cette carte du serveur">✕</button></div>
       <label><span>Opacité</span><input type="range" min="10" max="100" step="5"><output></output></label>`;
     const [coche, curseur] = li.querySelectorAll('input'), valeur = li.querySelector('output'), nom = li.querySelector('.nom-plaque');
     nom.textContent = p.nom;
     coche.checked = p.visible;
     coche.setAttribute('aria-label', `Afficher ${p.nom}`);
-    coche.onchange = () => { p.visible = coche.checked; p.visible ? couche.addTo(carte) : couche.remove(); enregistrer(p); };
+    coche.onchange = () => { p.visible = coche.checked; p.visible ? couche.addTo(carte) : couche.remove(); regler(p); };
     curseur.value = Math.round(p.opacite * 100);
     valeur.textContent = curseur.value + ' %';
     curseur.oninput = () => {
@@ -80,16 +111,23 @@ const Superposition = (() => {
       valeur.textContent = curseur.value + ' %';
       if (p.visible) couche.image.style.opacity = p.opacite;
     };
-    curseur.onchange = () => enregistrer(p);
+    curseur.onchange = () => regler(p);
     nom.onclick = () => cadrer(p);
-    li.querySelector('.retirer').onclick = () => {
-      couche.remove();
-      li.remove();
-      poses.delete(p.id);
-      stock('readwrite', s => s.delete(p.id)).catch(() => {});
+    const enlever = () => { couche.remove(); li.remove(); poses.delete(p.id); delete reglages[p.id]; compter(); };
+    li.querySelector('.retirer').onclick = async () => {
+      if (!confirm(`Retirer « ${p.nom} » pour tout le groupe ?`)) return;
+      try {
+        if (await modifier(`cartes/${p.id}.jpg`, { method: 'DELETE' }) === null) return;
+      } catch (e) {
+        // Déjà retirée par quelqu'un d'autre.
+        if (e.message !== '404') return alert("La carte n'a pas pu être retirée. Vérifiez la connexion au serveur.");
+      }
+      tour++;
+      enlever();
     };
     $('plaques').append(li);
-    poses.set(p.id, p);
+    poses.set(p.id, enlever);
+    compter();
   }
 
   // ---- Atelier : fichier, page, calage ----
@@ -106,8 +144,8 @@ const Superposition = (() => {
   function changerTerrain() {
     const t = terrain(), code = $('code').value.trim().toUpperCase();
     $('nom-terrain').textContent = t ? `(${t.nom})` : '';
-    $('sia').toggleAttribute('hidden', !t);
-    if (t) $('sia').href = adresseVac(code);
+    $('sia').toggleAttribute('hidden', !t || !t.vac && !code.startsWith('LF'));
+    if (t) $('sia').href = t.vac || adresseVac(code);
   }
   async function ajouter(code) {
     etape('fichier');
@@ -177,7 +215,11 @@ const Superposition = (() => {
     etape('page');
     const liste = [];
     for (let n = 1; n <= pdf.numPages; n++) {
-      const page = await pdf.getPage(n), trouve = (await lireTexte(page, ops)).match(/AD2([A-Z]{4})(APP|ATT|GMC|APDC|ADC|TXT)\d\d/);
+      const page = await pdf.getPage(n), texte = await lireTexte(page, ops);
+      let trouve = texte.match(/AD2([A-Z]{4})(APP|ATT|GMC|APDC|ADC|TXT)\d\d/);
+      // En Espagne la carte à vue est la page 1.1, les suivantes portent surtout du texte.
+      const espagne = !trouve && texte.match(/AD2-?([A-Z]{4})VAC\d\.1(?!\d\.)/);
+      if (espagne) trouve = [espagne[0], espagne[1], 'APP'];
       // Les pages de texte de l'atlas n'ont rien à poser.
       if (trouve?.[2] !== 'TXT') liste.push({ page, n, trouve, rang: trouve ? Object.keys(GENRES).indexOf(trouve[2]) : 9 });
     }
@@ -210,13 +252,60 @@ const Superposition = (() => {
       liste.push({ nom: `Bout de piste ${un}`, m: versMonde({ lat: la1, lng: lo1 }) }, { nom: `Bout de piste ${deux}`, m: versMonde({ lat: la2, lng: lo2 }) });
     }
     const unite = Math.cos(versPosition([t.x, t.y]).lat * Math.PI / 180) * 40075;
+    // Les points espagnols ne nomment pas leur terrain : on garde ceux dont c'est l'aéroport le plus proche.
+    const cartes = t.vac ? travail.donnees.aerodromes.filter(a => a.vac) : [];
+    const ecart = (p, a) => Math.hypot(p.x - a.x, p.y - a.y);
+    const duTerrain = p => t.vac ? !/^[A-Z]{2}-/.test(p.nom) && cartes.every(a => ecart(p, a) >= ecart(p, t)) : p.nom.startsWith(t.code.slice(2) + '-');
     const proches = travail.donnees.points.map(p => ({ p, km: Math.hypot(p.x - t.x, p.y - t.y) * unite }))
-      .filter(({ p, km }) => km < VOISIN_KM && (p.genre === 'VFR' ? p.nom.startsWith(t.code.slice(2) + '-') : p.freq)).sort((a, b) => a.km - b.km);
-    for (const { p } of proches) liste.push({ nom: p.genre === 'VFR' ? `Point ${p.nom.split('-')[1]}${p.texte ? ` (${p.texte})` : ''}` : `${p.genre} ${p.nom}`, m: [p.x, p.y], vfr: p.genre === 'VFR' });
+      .filter(({ p, km }) => km < VOISIN_KM && (p.genre === 'VFR' ? duTerrain(p) : p.freq)).sort((a, b) => a.km - b.km);
+    for (const { p } of proches) liste.push({ nom: p.genre === 'VFR' ? `Point ${t.vac ? p.nom : p.nom.split('-')[1]}${p.texte ? ` (${p.texte})` : ''}` : `${p.genre} ${p.nom}`, m: [p.x, p.y], vfr: p.genre === 'VFR' });
     return liste;
   }
+  /// Cadre noir du plan, sans le titre ni les tableaux : le plus haut rectangle entre deux longs traits horizontaux.
+  function cadrePlan(d, l, h) {
+    const noir = (x, y) => { const i = 4 * (y * l + x); return d[i] < 130 && d[i + 1] < 130 && d[i + 2] < 130; };
+    // Plus long trait d'une ligne, malgré les petites coupures. Certaines pages sont un peu de travers.
+    const trait = (n, est) => {
+      let debut = -1, fin = -1, m = [0, 0];
+      for (let i = 0; i < n; i++) if (est(i)) {
+        if (debut < 0 || i - fin > n / 100) debut = i;
+        fin = i;
+        if (fin - debut > m[1] - m[0]) m = [debut, fin];
+      }
+      return m;
+    };
+    const lignes = [];
+    for (let y = 0; y < h; y++) {
+      const [x0, x1] = trait(l, x => noir(x, y) || (y > 1 && noir(x, y - 2)) || (y + 2 < h && noir(x, y + 2)));
+      if (x1 - x0 < l * .6) continue;
+      const avant = lignes.at(-1);
+      if (avant && y - avant.bas <= 3) { avant.bas = y; avant.x0 = Math.min(avant.x0, x0); avant.x1 = Math.max(avant.x1, x1); } else lignes.push({ haut: y, bas: y, x0, x1 });
+    }
+    // Un côté est un trait vertical proche du bout des traits horizontaux.
+    const cote = (x, haut, bas, sens) => {
+      for (let e = -8; e <= 12; e++) {
+        const c = x + sens * e;
+        if (c < 0 || c >= l) continue;
+        let n = 0;
+        for (let y = haut; y < bas; y += 3) n += noir(c, y) || (c > 1 && noir(c - 2, y)) || (c + 2 < l && noir(c + 2, y));
+        if (n * 3 > (bas - haut) * .75) return true;
+      }
+      return false;
+    };
+    let mieux = null;
+    for (let i = 1; i < lignes.length; i++) {
+      const a = lignes[i - 1], b = lignes[i], x0 = Math.max(a.x0, b.x0), x1 = Math.min(a.x1, b.x1), haut = a.bas, bas = b.haut;
+      if (bas - haut < h * .2 || (mieux && bas - haut <= mieux[3] - mieux[1])) continue;
+      if (cote(x0, haut, bas, 1) && cote(x1, haut, bas, -1)) mieux = [x0, haut, x1, bas];
+    }
+    return mieux;
+  }
+  function plan(image) {
+    const { width: l, height: h } = image, c = cadrePlan(image.getContext('2d').getImageData(0, 0, l, h).data, l, h), bord = 4;
+    return c && [c[0] + bord, c[1] + bord, c[2] - bord, c[3] - bord];
+  }
   function commencerCalage(image, nom, genre) {
-    Object.assign(travail, { image, nom, zoom: 0, cadre: null, rogne: false, points: [null, null], choix: reperes(), actif: 0 });
+    Object.assign(travail, { image, nom, zoom: 0, cadre: genre ? plan(image) : null, rogne: false, points: [null, null], choix: reperes(), actif: 0 });
     travail.choix.push({ nom: 'Autre endroit, à toucher sur la grande carte', libre: true });
     const { choix } = travail, vfr = choix.filter(c => c.vfr);
     let defaut = [0, Math.min(1, choix.length - 1)];
@@ -241,8 +330,9 @@ const Superposition = (() => {
     image.className = 'page';
     $('feuille').replaceChildren(image);
     etape('calage');
-    zoomer(Math.min($('vue').clientWidth / image.width, 1));
-    $('vue').scrollTo(0, 0);
+    const c = travail.cadre ?? [0, 0, image.width, image.height];
+    zoomer(Math.min($('vue').clientWidth / (c[2] - c[0]), 1));
+    $('vue').scrollTo(c[0] * travail.zoom, c[1] * travail.zoom);
     rafraichir();
   }
   function zoomer(k, centre) {
@@ -291,7 +381,12 @@ const Superposition = (() => {
   async function marquer(e) {
     const t = travail;
     if (t.rogne) return;
-    const i = t.actif, image = dansImage(e), c = t.choix[$('reperes').querySelectorAll('select')[i].value];
+    const i = t.actif, image = dansImage(e), k = t.cadre;
+    if (k && (image[0] < k[0] || image[1] < k[1] || image[0] > k[2] || image[1] > k[3])) {
+      $('aide').textContent = 'Touchez dans la partie gardée, celle qui reste claire.';
+      return;
+    }
+    const c = t.choix[$('reperes').querySelectorAll('select')[i].value];
     let monde = c.m;
     if (c.libre) {
       monde = await demander("Touchez le même endroit sur la grande carte.");
@@ -322,15 +417,23 @@ const Superposition = (() => {
     ctx.fillRect(0, 0, coupe.width, coupe.height);
     ctx.drawImage(t.image, -c[0], -c[1]);
     const image = await new Promise(ok => coupe.toBlob(ok, 'image/jpeg', .9));
-    const p = { nom: t.nom, image, l: coupe.width, h: coupe.height, calage, opacite: .7, visible: true };
-    try { p.id = await stock('readwrite', s => s.add(p)); } catch { p.id = 'temporaire' + Date.now(); }
+    const { a, b, x, y } = calage, adresse = 'cartes?' + new URLSearchParams({ l: coupe.width, h: coupe.height, a, b, x, y }) + '&nom=' + encodeURIComponent(t.nom);
+    $('poser').disabled = true;
+    $('aide').textContent = 'Envoi au serveur…';
+    let p = null, erreur = '';
+    try { p = await modifier(adresse, { method: 'POST', body: image }); } catch (e) {
+      erreur = e.message === '507' ? 'Le serveur est plein : retirez des cartes, puis recommencez.' : "La carte n'a pas pu être enregistrée sur le serveur. Réessayez.";
+    }
+    if (p) tour++;
+    if (travail !== t) { if (p) montrer(p); return; }
+    if (!p) { rafraichir(); if (erreur) $('aide').textContent = erreur; return; }
     $('atelier').close();
     montrer(p);
     cadrer(p);
   }
 
   return {
-    ajouter,
+    ajouter, modifier,
     choixEnCours: () => attente !== null,
     demarrer(c) {
       carte = c;
@@ -381,7 +484,10 @@ const Superposition = (() => {
         // Le clic qui suit ne doit pas poser de repère.
         setTimeout(() => { if (travail) { travail.rogne = false; rafraichir(); } });
       };
-      stock('readonly', s => s.getAll()).then(l => l.forEach(montrer)).catch(() => {});
+      $('annuler-code').onclick = () => $('acces').close();
+      actualiser();
+      setInterval(() => { if (!document.hidden) actualiser(); }, 20_000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) actualiser(); });
     },
   };
 })();

@@ -10,8 +10,38 @@ const AVIONS = {
 const DE_LIGNE = /^(A[123]\d|B7|B3|MD|DC|E1|E2|E7|CRJ|BCS|F70|F100|C25|C5[56]|C6|C7|GL|CL|FA|LJ)/;
 
 const carte = L.map('carte', { zoomControl: false, zoomSnap: 0.5 }).setView([46.6, 2.5], 6);
-L.control.zoom({ position: 'topright', zoomInTitle: 'Agrandir', zoomOutTitle: 'Réduire' }).addTo(carte);
 L.control.scale({ position: 'bottomright', imperial: false }).addTo(carte);
+L.control.zoom({ position: 'bottomright', zoomInTitle: 'Agrandir', zoomOutTitle: 'Réduire' }).addTo(carte);
+const tous = L.control({ position: 'bottomright' });
+tous.onAdd = () => {
+  const d = L.DomUtil.create('div', 'leaflet-bar');
+  d.innerHTML = '<a href="#" id="tous" role="button" title="Voir tout le monde" aria-label="Voir tout le monde"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4.500A1.500 1.500 0 0 1 4.500 3H8M16 3h3.500A1.500 1.500 0 0 1 21 4.500V8M21 16v3.500a1.500 1.500 0 0 1-1.500 1.500H16M8 21H4.500A1.500 1.500 0 0 1 3 19.500V16"/><circle cx="12" cy="12" r="3"/></svg></a>';
+  L.DomEvent.disableClickPropagation(d);
+  return d;
+};
+tous.addTo(carte);
+
+// Le bandeau ouvre un volet à la fois. « Carte » ferme le volet.
+const VOLETS = {
+  pilotes: ['Pilotes', 'Touchez un pilote pour le suivre'],
+  plan: ['Plan de vol', 'Partagé avec tout le groupe'],
+  couches: ['Couches', 'Choisissez ce que la carte affiche'],
+  aeroports: ["Cartes d'aéroport", 'Partagées avec tout le groupe'],
+};
+function ouvrirVolet(nom) {
+  if (!VOLETS[nom]) nom = 'carte';
+  for (const b of document.querySelectorAll('[data-onglet]')) b.setAttribute('aria-pressed', b.dataset.onglet === nom);
+  for (const s of document.querySelectorAll('[data-volet]')) s.hidden = s.dataset.volet !== nom;
+  $('volet').hidden = nom === 'carte';
+  if (VOLETS[nom]) [$('titre-volet').textContent, $('sous-titre').textContent] = VOLETS[nom];
+  $('volet').scrollTop = 0;
+  if (nom === 'plan') Plan.preparer();
+  try { localStorage.setItem('volet', nom); } catch {}
+}
+for (const b of document.querySelectorAll('[data-onglet]')) b.onclick = () => ouvrirVolet(b.getAttribute('aria-pressed') === 'true' ? 'carte' : b.dataset.onglet);
+$('fermer-volet').onclick = () => ouvrirVolet('carte');
+let volet = innerWidth < 900 ? 'carte' : 'pilotes';
+try { volet = localStorage.getItem('volet') || volet; } catch {}
 carte.attributionControl.setPrefix(false);
 
 const FONDS = {
@@ -43,10 +73,35 @@ let fond = 'Plan';
 try { fond = localStorage.getItem('fond') || fond; } catch {}
 choisirFond(FONDS[fond] ? fond : 'Plan');
 
+// Le fond s'efface plus ou moins selon la carte aéronautique : chacune garde son réglage.
+const couches = { fond: { '': 100, VFR: 60, IFR: 40 }, aero: { VFR: 100, IFR: 100 } };
+try {
+  const garde = JSON.parse(localStorage.getItem('couches')) ?? {};
+  for (const c in couches) Object.assign(couches[c], garde[c]);
+} catch {}
+carte.createPane('aero').style.zIndex = 250;
+function reglerCouches() {
+  const mode = document.body.dataset.aero ?? '';
+  $('reglage-aero').hidden = !mode;
+  for (const [c, pane] of [['fond', 'tilePane'], ['aero', 'aero']]) {
+    const curseur = $('opacite-' + c), v = couches[c][mode] ?? 100;
+    curseur.value = v;
+    curseur.nextElementSibling.textContent = `${v} %`;
+    carte.getPane(pane).style.opacity = v / 100;
+  }
+  // Un fond effacé perd aussi ses couleurs, pour laisser lire la carte aéronautique.
+  carte.getPane('tilePane').style.filter = $('opacite-fond').value < 100 ? `saturate(${$('opacite-fond').value}%)` : '';
+}
+for (const c in couches) {
+  $('opacite-' + c).oninput = e => { couches[c][document.body.dataset.aero ?? ''] = +e.target.value; reglerCouches(); };
+  $('opacite-' + c).onchange = () => { try { localStorage.setItem('couches', JSON.stringify(couches)); } catch {} };
+}
+
 const AERO = { 'Sans aéro': null, VFR: 'VFR', IFR: 'IFR' };
 async function choisirAero(nom) {
   for (const b of $('aero').children) b.setAttribute('aria-pressed', b.textContent === nom);
   document.body.dataset.aero = AERO[nom] ?? '';
+  reglerCouches();
   try { localStorage.setItem('aero', nom); } catch {}
   try {
     await Aero.choisir(carte, AERO[nom]);
@@ -58,7 +113,7 @@ for (const nom of Object.keys(AERO)) {
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = nom;
-  if (AERO[nom]) b.title = `Carte ${nom} de la France. Touchez la carte pour lire les détails.`;
+  if (AERO[nom]) b.title = `Carte ${nom} de la France et de l'Espagne. Touchez la carte pour lire les détails.`;
   b.onclick = () => choisirAero(nom);
   $('aero').append(b);
 }
@@ -71,13 +126,16 @@ Superposition.demarrer(carte);
 
 const avions = new Map();
 let suivi = null, cadre = false;
+Meteo.demarrer(carte);
+Plan.demarrer(carte);
+ouvrirVolet(volet);
 
-/// Le panneau cache une partie de la carte : on cadre dans ce qui reste.
+/// Le volet cache une partie de la carte : on cadre dans ce qui reste.
 function marges() {
-  const p = $('panneau').getBoundingClientRect();
-  return innerWidth <= 640
-    ? { paddingTopLeft: [50, 50], paddingBottomRight: [50, p.height + 40] }
-    : { paddingTopLeft: [p.right + 50, 60], paddingBottomRight: [70, 60] };
+  const v = $('volet').getBoundingClientRect(), ouvert = !$('volet').hidden;
+  return innerWidth < 900
+    ? { paddingTopLeft: [50, 60], paddingBottomRight: [70, (ouvert ? v.height : 0) + 40] }
+    : { paddingTopLeft: [ouvert ? v.right + 50 : 60, 60], paddingBottomRight: [90, 60] };
 }
 function voirTous() {
   suivi = null;
@@ -95,7 +153,7 @@ function afficherChoix() {
     a.champs.suivi.textContent = id === suivi ? 'Suivi' : '';
   }
 }
-$('tous').onclick = voirTous;
+$('tous').onclick = e => { e.preventDefault(); voirTous(); };
 carte.on('dragstart', () => { suivi = null; afficherChoix(); });
 
 function creer(d) {
@@ -167,6 +225,8 @@ function actualiser(liste) {
   if (nouveau) { chargerTraces(); afficherChoix(); }
   if (liste.length && !cadre) { cadre = true; voirTous(); }
   $('etat').classList.remove('panne');
+  $('nombre-pilotes').textContent = liste.length || '';
+  $('vide').hidden = liste.length > 0;
   $('etat').textContent = liste.length === 0 ? 'Personne en vol pour le moment' : liste.length === 1 ? '1 pilote connecté' : liste.length + ' pilotes connectés';
   const deux = [...avions.values()];
   $('distance').hidden = deux.length !== 2;
@@ -203,7 +263,7 @@ async function boucle() {
   }
   setTimeout(boucle, 1000);
 }
-new ResizeObserver(() => document.body.style.setProperty('--panneau', $('panneau').offsetHeight + 'px')).observe($('panneau'));
+new ResizeObserver(() => document.body.style.setProperty('--volet', $('volet').offsetHeight + 'px')).observe($('volet'));
 boucle();
 setInterval(() => { if (!document.hidden && avions.size) chargerTraces(); }, 5000);
 

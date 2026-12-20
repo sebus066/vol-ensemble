@@ -13,3 +13,5 @@ sleep 2
 systemctl is-active vol-ensemble
 echo "Clé du groupe, à donner seulement à vos amis :"
 cat /var/lib/vol-ensemble/cle.txt
+echo "Code de la carte, pour ajouter une carte d'aéroport ou changer le plan de vol :"
+cat /var/lib/vol-ensemble/code-carte.txt

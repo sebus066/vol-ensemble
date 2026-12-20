@@ -1,16 +1,17 @@
 'use strict';
-// Cartes VFR et IFR dessinées à partir des données du SIA (voir outils/carte-aero.py).
+// Cartes VFR et IFR dessinées à partir des données du SIA et d'ENAIRE (voir outils/carte-aero.py et carte-espagne.py).
 const Aero = (() => {
   const BLEU = '#1d4fa3', ROUGE = '#c4161c', VERT = '#2f8a3e', VIOLET = '#75579a', NUIT = '#173a7a', POLICE = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
   const STYLES = {
     CTR: { trait: BLEU, l: 2, tirets: [8, 4], fond: 'rgb(29 79 163 / .12)' },
     TMA: { trait: BLEU, l: 1.5 }, CTA: { trait: BLEU, l: 1.5 }, LTA: { trait: VIOLET, l: 1, tirets: [10, 5] },
     RMZ: { trait: BLEU, l: 1.5, tirets: [2, 4] }, TMZ: { trait: BLEU, l: 1.5, tirets: [2, 4] }, 'RMZ-TMZ': { trait: BLEU, l: 1.5, tirets: [2, 4] },
+    FIZ: { trait: BLEU, l: 1.5, tirets: [2, 4] }, ATZ: { trait: BLEU, l: 1, tirets: [3, 3] },
     P: { trait: ROUGE, l: 2, fond: 'rgb(196 22 28 / .2)' }, R: { trait: ROUGE, l: 1.3, fond: 'rgb(196 22 28 / .06)' },
     D: { trait: ROUGE, l: 1.2, tirets: [6, 4] }, SIV: { trait: VERT, l: 1.2, tirets: [12, 4, 3, 4] }, FIR: { trait: '#555', l: 1.4, tirets: [14, 5] },
   };
   const VFR_PLAFOND = 11500, ROUTE_HAUTE = 19500, TUILE = 256;
-  const BALISES = new Set(['VOR-DME', 'VOR', 'NDB', 'TACAN', 'VORTAC', 'DME-ATT']);
+  const BALISES = new Set(['VOR-DME', 'VOR', 'NDB', 'TACAN', 'VORTAC', 'DME', 'DME-ATT']);
   let donnees = null, mode = null, couche = null, carte = null;
   const etiquettes = new Map();
 
@@ -29,11 +30,11 @@ const Aero = (() => {
 
   function preparer(d) {
     const contours = d.contours.map(projeter);
-    const point = ([genre, nom, lat, lon, route, freq, texte]) => ({ genre, nom, route, freq, texte, x: mx(lon), y: my(lat) });
+    const point = ([genre, nom, lat, lon, route, freq, texte]) => ({ lat, lng: lon, genre, nom, route, freq, texte, x: mx(lon), y: my(lat) });
     return {
       date: d.date,
       espaces: d.espaces.map(([genre, nom, classe, bas, haut, plancher, n, freqs]) => ({ genre, nom, classe, bas, haut, plancher, freqs, ...contours[n] })),
-      aerodromes: d.aerodromes.map(([code, nom, lat, lon, alt, statut, ifr, pistes, freqs, ils]) => ({ code, nom, alt, statut, ifr, pistes, freqs, ils, x: mx(lon), y: my(lat) })),
+      aerodromes: d.aerodromes.map(([code, nom, lat, lon, alt, statut, ifr, pistes, freqs, ils, declinaison, vac]) => ({ lat, lng: lon, declinaison, vac, code, nom, alt, statut, ifr, pistes, freqs, ils, x: mx(lon), y: my(lat) })),
       routes: d.routes.map(([nom, bas, haut, plancher, nm, cap, sens, de, vers, plat]) => ({ nom, bas, haut, plancher, nm, cap, sens, de, vers, haute: plancher >= ROUTE_HAUTE, ...projeter(plat) })),
       points: d.points.map(point),
     };
@@ -41,7 +42,7 @@ const Aero = (() => {
 
   const visible = {
     espace: (e, z) => mode === 'VFR'
-      ? e.genre !== 'FIR' && e.plancher < VFR_PLAFOND && z >= (e.genre === 'CTR' || e.genre === 'P' ? 6 : 7)
+      ? e.genre !== 'FIR' && e.plancher < VFR_PLAFOND && z >= (e.genre === 'CTR' || e.genre === 'P' ? 6 : e.genre === 'ATZ' ? 10 : 7)
       : ['CTR', 'TMA', 'CTA', 'FIR'].includes(e.genre) && (e.genre === 'FIR' || z >= 7),
     aerodrome: (a, z) => mode === 'VFR' ? z >= (a.ifr ? 7 : 9) : a.ifr && z >= 7,
     point: (p, z) => BALISES.has(p.genre) ? z >= 7
@@ -80,7 +81,7 @@ const Aero = (() => {
       }
     }
     if (mode === 'VFR' && z >= 8) {
-      const ordre = { P: 0, CTR: 1, R: 2, TMA: 3, CTA: 3, 'RMZ-TMZ': 4, RMZ: 4, TMZ: 4, D: 5 };
+      const ordre = { P: 0, CTR: 1, R: 2, TMA: 3, CTA: 3, 'RMZ-TMZ': 4, FIZ: 4, ATZ: 6, RMZ: 4, TMZ: 4, D: 5 };
       for (const e of donnees.espaces.filter(e => e.genre in ordre && visible.espace(e, z)).sort((a, b) => ordre[a.genre] - ordre[b.genre])) {
         const [x0, y0, x1, y1] = e.c.map(v => v * t);
         if (x1 - x0 < 60 || y1 - y0 < 34) continue;
@@ -215,11 +216,21 @@ const Aero = (() => {
     return fiches;
   }
   function toucher(e) {
-    if (!couche || Superposition.choixEnCours()) return;
+    if (!couche || Superposition.choixEnCours() || Plan.enEdition()) return;
     const fiches = decrire(e.latlng);
     if (!fiches.length) return;
-    const boite = document.createElement('div'), z = Math.round(carte.getZoom()), pixel = 1 / (256 * 2 ** carte.getZoom());
+    const z = Math.round(carte.getZoom()), pixel = 1 / (256 * 2 ** carte.getZoom());
     const terrain = donnees.aerodromes.find(a => visible.aerodrome(a, z) && Math.hypot(a.x - mx(e.latlng.lng), a.y - my(e.latlng.lat)) < 14 * pixel);
+    const point = donnees.points.find(p => visible.point(p, z) && Math.hypot(p.x - mx(e.latlng.lng), p.y - my(e.latlng.lat)) < 14 * pixel);
+    Notam.fermer();
+    ouvrirFiche(e.latlng, fiches, terrain, terrain && Meteo.lire(terrain.code, terrain), point);
+    // La météo arrive ensuite si elle n'était pas encore là.
+    if (terrain && !Meteo.lire(terrain.code, terrain)) { const p = fenetre; Meteo.charger().then(() => { if (p === fenetre && p.isOpen()) ouvrirFiche(e.latlng, fiches, terrain, Meteo.lire(terrain.code, terrain)); }, () => {}); }
+  }
+  let fenetre = null;
+  function ouvrirFiche(position, fiches, terrain, temps, point) {
+    const boite = document.createElement('div');
+    if (temps) fiches = [fiches[0], temps, ...fiches.slice(1)];
     if (terrain) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -228,7 +239,13 @@ const Aero = (() => {
       b.onclick = () => { carte.closePopup(); Superposition.ajouter(terrain.code); };
       boite.append(b);
     }
-    for (const [titre, ...lignes] of fiches) {
+    const notam = Notam.bloc(terrain ?? point ?? position, terrain?.code, !!(terrain ?? point), () => {
+      const zone = boite.parentElement, haut = zone.scrollTop;
+      fenetre.update();
+      zone.scrollTop = haut;
+    });
+    if (terrain) boite.append(notam);
+    for (const [i, [titre, ...lignes]] of fiches.entries()) {
       const b = document.createElement('b');
       b.textContent = titre;
       boite.append(b);
@@ -237,26 +254,33 @@ const Aero = (() => {
         p.textContent = l;
         boite.append(p);
       }
+      if (!terrain && !i) boite.append(notam);
     }
-    L.popup({ className: 'fiche', maxWidth: 270, maxHeight: 250, autoPan: false }).setLatLng(e.latlng).setContent(boite).openOn(carte);
+    fenetre = L.popup({ className: 'fiche', maxWidth: innerWidth < 900 ? 235 : 270, maxHeight: 280, autoPan: suivi === null, autoPanPaddingTopLeft: [innerWidth < 900 ? 14 : marges().paddingTopLeft[0] - 36, innerWidth < 900 ? 60 : 14], autoPanPaddingBottomRight: [70, marges().paddingBottomRight[1] - 26] }).setLatLng(position).setContent(boite).openOn(carte);
   }
 
   async function charger() {
     if (!donnees) {
-      const r = await fetch('aero.json');
-      if (!r.ok) throw new Error(r.status);
-      donnees ??= preparer(await r.json());
+      const prendre = async nom => {
+        const r = await fetch(nom);
+        if (!r.ok) throw new Error(r.status);
+        return preparer(await r.json());
+      };
+      const [france, espagne] = await Promise.all([prendre('aero.json'), prendre('espagne.json')]);
+      donnees ??= { dates: [france.date, espagne.date] };
+      for (const quoi of ['espaces', 'aerodromes', 'routes', 'points']) donnees[quoi] ??= [...france[quoi], ...espagne[quoi]];
       await document.fonts.ready;
     }
     return donnees;
   }
 
   return {
-    charger,
+    charger, ouvrirFiche,
+    donnees: () => donnees,
+    terrain: code => donnees?.aerodromes.find(a => a.code === code),
     async choisir(c, nouveau) {
       if (!carte) {
         carte = c;
-        carte.createPane('aero').style.zIndex = 250;
         carte.on('click', toucher);
       }
       mode = nouveau;
@@ -265,9 +289,9 @@ const Aero = (() => {
       if (mode !== nouveau) return;
       couche?.remove();
       carte.closePopup();
-      const date = donnees && new Date(donnees.date).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+      const [france, espagne] = (donnees?.dates ?? []).map(d => new Date(d).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }));
       couche = mode && new Couche({ pane: 'aero', tileSize: TUILE, maxZoom: 19, maxNativeZoom: 14, noWrap: true,
-        attribution: `<a href="https://www.sia.aviation-civile.gouv.fr">SIA</a>, données d'${date}`.replace(/d'(?=[^aeiouyéh])/, 'de ') + ', simulation uniquement' }).addTo(carte);
+        attribution: `Données adaptées : <a href="https://www.sia.aviation-civile.gouv.fr">SIA</a> (${france}) et <a href="https://www.enaire.es">ENAIRE</a> (${espagne}), simulation uniquement` }).addTo(carte);
     },
   };
 })();
